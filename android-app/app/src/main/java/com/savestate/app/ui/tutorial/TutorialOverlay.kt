@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
@@ -54,11 +52,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.savestate.app.ui.components.AppButton
+import com.savestate.app.ui.components.ButtonKind
 import com.savestate.app.ui.components.focusRing
 import com.savestate.app.ui.components.startFocus
-import com.savestate.app.ui.dialogs.MessageColors
 import com.savestate.app.ui.dialogs.MessageDialog
-import com.savestate.app.ui.theme.DarkSurfaceVariant
+import com.savestate.app.ui.theme.DarkSurface
+import com.savestate.app.ui.theme.LocalAppColors
 import com.savestate.app.ui.theme.SaveStateRed
 import com.savestate.app.ui.theme.TextMuted
 import com.savestate.app.ui.theme.TextPrimary
@@ -187,14 +187,14 @@ fun TutorialOverlay(
                     .widthIn(max = cardMaxWidthDp)
                     .fillMaxWidth()
                     .onSizeChanged { cardHeightPx = it.height },
-                colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, SaveStateRed.copy(alpha = 0.5f))
+                colors = CardDefaults.cardColors(containerColor = DarkSurface),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, LocalAppColors.current.line)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
                         text = "${index + 1} / ${steps.size}",
-                        color = SaveStateRed,
+                        color = TextMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -223,10 +223,12 @@ fun TutorialOverlay(
                             onClick = { showSkipConfirm = true },
                             modifier = Modifier.focusRing(CircleShape)
                         ) {
-                            Text(text = "Skip tour", color = TextMuted, fontSize = 13.sp)
+                            Text(text = "Skip tour", color = TextSecondary, fontSize = 13.sp)
                         }
-                        Button(
-                            modifier = Modifier.startFocus(step.id).focusRing(RoundedCornerShape(8.dp)),
+                        AppButton(
+                            text = if (isLast) "Got it" else "Next",
+                            kind = ButtonKind.SAVE,
+                            modifier = Modifier.startFocus(step.id).widthIn(min = 96.dp),
                             onClick = {
                                 step.onAdvance?.invoke(callbacks)
                                 if (isLast) {
@@ -234,16 +236,8 @@ fun TutorialOverlay(
                                 } else {
                                     TutorialState.advance()
                                 }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = SaveStateRed),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = if (isLast) "Got it" else "Next",
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                            }
+                        )
                     }
                 }
             }
@@ -259,10 +253,7 @@ fun TutorialOverlay(
                 callbacks.finish()
             },
             onDismiss = { showSkipConfirm = false },
-            dismissText = TutorialStrings.SKIP_DIALOG_CANCEL,
-            colors = MessageColors(
-                DarkSurfaceVariant, TextPrimary, TextSecondary, SaveStateRed, TextPrimary, TextPrimary
-            )
+            dismissText = TutorialStrings.SKIP_DIALOG_CANCEL
         ) {
             Text(text = TutorialStrings.SKIP_DIALOG_BODY)
         }

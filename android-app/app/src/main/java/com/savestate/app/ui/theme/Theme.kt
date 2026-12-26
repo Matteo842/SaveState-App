@@ -14,15 +14,17 @@ import androidx.core.view.WindowCompat
 private fun darkScheme(c: AppColors) = darkColorScheme(
     primary = c.accent,
     onPrimary = c.onAccent,
-    primaryContainer = c.accentDark,
+    primaryContainer = c.accentSoft,
     onPrimaryContainer = c.textPrimary,
-    secondary = c.accentLight,
+    secondary = c.accent,
     onSecondary = c.onAccent,
     background = c.background,
     onBackground = c.textPrimary,
     surface = c.surface,
     onSurface = c.textPrimary,
-    surfaceVariant = c.surfaceVariant,
+    surfaceVariant = c.field,
+    // Without this the menus would be tinted with the accent
+    surfaceTint = c.surface,
     onSurfaceVariant = c.textSecondary,
     error = c.statusError,
     onError = c.onAccent,
@@ -32,42 +34,40 @@ private fun lightScheme(c: AppColors) = lightColorScheme(
     primary = c.accent,
     onPrimary = c.onAccent,
     primaryContainer = c.accentSoft,
-    onPrimaryContainer = c.accentDark,
-    secondary = c.accentLight,
+    onPrimaryContainer = c.accent,
+    secondary = c.accent,
     onSecondary = c.onAccent,
     background = c.background,
     onBackground = c.textPrimary,
     surface = c.surface,
     onSurface = c.textPrimary,
-    surfaceVariant = c.surfaceVariant,
+    surfaceVariant = c.field,
+    // Without this the menus would be tinted with the accent
+    surfaceTint = c.surface,
     onSurfaceVariant = c.textSecondary,
     error = c.statusError,
     onError = c.onAccent,
 )
 
-/**
- * SaveState theme wrapper.
- *
- * Picks the dark or light [AppColors] palette and exposes it via
- * [LocalAppColors] so every screen / widget can read theme-aware colors
- * through the existing token names (DarkBackground, SaveStateRed, …).
- */
+/** Gives the colors of [theme] to the whole app, through [LocalAppColors] and Material. */
 @Composable
 fun SaveStateTheme(
-    darkTheme: Boolean = true,
+    theme: AppTheme = AppTheme.DARK,
     content: @Composable () -> Unit
 ) {
-    val appColors = if (darkTheme) DarkAppColors else LightAppColors
-    val colorScheme = if (darkTheme) darkScheme(appColors) else lightScheme(appColors)
+    val appColors = theme.colors
+    val colorScheme = if (theme.isDark) darkScheme(appColors) else lightScheme(appColors)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = appColors.background.toArgb()
-            // In light mode we want dark icons on the (light) status bar.
-            WindowCompat.getInsetsController(window, view)
-                .isAppearanceLightStatusBars = !darkTheme
+            // The app draws behind the bars: only their icons have to follow the theme.
+            window.decorView.setBackgroundColor(appColors.background.toArgb())
+            WindowCompat.getInsetsController(window, view).run {
+                isAppearanceLightStatusBars = !theme.isDark
+                isAppearanceLightNavigationBars = !theme.isDark
+            }
         }
     }
 

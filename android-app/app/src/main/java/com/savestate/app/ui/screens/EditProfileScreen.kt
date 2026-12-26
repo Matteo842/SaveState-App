@@ -1,27 +1,25 @@
 package com.savestate.app.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.savestate.app.data.model.GameProfile
+import com.savestate.app.ui.components.AppButton
+import com.savestate.app.ui.components.AppScreen
+import com.savestate.app.ui.components.BackBar
+import com.savestate.app.ui.components.BoxShape
+import com.savestate.app.ui.components.ButtonKind
+import com.savestate.app.ui.components.Detail
+import com.savestate.app.ui.components.GroupBox
 import com.savestate.app.ui.components.fieldKeys
-import com.savestate.app.ui.components.focusRing
 import com.savestate.app.ui.components.isShortScreen
+import com.savestate.app.ui.components.readablePath
 import com.savestate.app.ui.components.startFocus
 import com.savestate.app.ui.dialogs.askBeforeLosingChanges
 import com.savestate.app.ui.theme.*
@@ -32,252 +30,86 @@ import com.savestate.app.ui.theme.*
  * editable — additional fields (icon, save path, per-profile overrides) will
  * be added here as features land.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditProfileScreen(
     profile: GameProfile,
     onSave: (name: String) -> Unit,
     onClose: () -> Unit,
-    appVersion: String,
     modifier: Modifier = Modifier
 ) {
     var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
     val trimmedName = name.trim()
     val isDirty = trimmedName != profile.name
     val isValid = trimmedName.isNotEmpty()
-    val canSave = isValid && isDirty
+    val colors = LocalAppColors.current
 
-    val scrollState = rememberScrollState()
     val goBack = askBeforeLosingChanges(hasChanges = isDirty, onClose = onClose)
+    // On a handheld the keyboard leaves room for little more than the text field
+    val hasBar = !isShortScreen() || !WindowInsets.isImeVisible
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(DarkBackground)
-            .safeDrawingPadding()
-    ) {
-        // On a handheld the keyboard leaves room for little more than the text field
-        if (!isShortScreen() || !WindowInsets.isImeVisible) {
-            EditProfileTopBar(
-                onBackClick = goBack,
-                appVersion = appVersion
-            )
+    AppScreen(
+        modifier = modifier,
+        topBar = {
+            if (hasBar) BackBar(title = "Edit Profile", onBack = goBack)
+            else Spacer(modifier = Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
         }
-
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp)
-                .verticalScroll(scrollState)
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            EditProfileGroupHeader(title = "Edit Profile")
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            EditProfileSection(title = "Name") {
+            GroupBox(title = "Name") {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    singleLine = true,
+                    // The end of a long name is what tells two saves of the same game apart
+                    maxLines = 3,
                     isError = !isValid,
                     modifier = Modifier.fillMaxWidth().startFocus().fieldKeys(),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedBorderColor = SaveStateRed,
-                        unfocusedBorderColor = SaveStateRed.copy(alpha = 0.4f),
-                        cursorColor = SaveStateRed,
-                        errorBorderColor = StatusError,
-                        errorTextColor = TextPrimary,
-                        focusedContainerColor = DarkSurface,
-                        unfocusedContainerColor = DarkSurface,
-                        errorContainerColor = DarkSurface
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary,
+                        errorTextColor = colors.textPrimary,
+                        focusedBorderColor = colors.accent,
+                        unfocusedBorderColor = colors.line,
+                        errorBorderColor = colors.statusError,
+                        cursorColor = colors.accent,
+                        focusedContainerColor = colors.field,
+                        unfocusedContainerColor = colors.field,
+                        errorContainerColor = colors.field
                     ),
-                    shape = RoundedCornerShape(4.dp)
+                    shape = BoxShape
                 )
-
-                if (!isValid) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Name cannot be empty",
-                        color = StatusError,
-                        fontSize = 12.sp
-                    )
-                }
+                if (!isValid) Text(
+                    text = "Name cannot be empty",
+                    color = colors.statusError,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            EditProfileSection(title = "Details") {
-                ReadOnlyRow(label = "Emulator", value = profile.emulator)
-                Spacer(modifier = Modifier.height(8.dp))
-                ReadOnlyRow(label = "Save Path", value = profile.savePath)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppButton(text = "Cancel", onClick = onClose, modifier = Modifier.weight(1f))
+                AppButton(
+                    text = "Save",
+                    kind = ButtonKind.SAVE,
+                    onClick = { onSave(trimmedName) },
+                    enabled = isValid && isDirty,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            GroupBox(
+                title = "Details",
+                padding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp)
             ) {
-                OutlinedButton(
-                    onClick = onClose,
-                    modifier = Modifier.weight(1f).focusRing(),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = TextPrimary
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        SaveStateRed.copy(alpha = 0.5f)
-                    ),
-                    shape = RoundedCornerShape(4.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Text("Cancel")
-                }
-
-                Button(
-                    onClick = {
-                        onSave(trimmedName)
-                    },
-                    enabled = canSave,
-                    modifier = Modifier.weight(1f).focusRing(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SaveStateRed,
-                        contentColor = TextPrimary,
-                        disabledContainerColor = DarkSurface,
-                        disabledContentColor = TextMuted
-                    ),
-                    shape = RoundedCornerShape(4.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
-                ) {
-                    Text(
-                        text = "Save",
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                Detail(label = "Emulator", value = profile.emulator)
+                Detail(label = "Save folder", value = readablePath(profile.savePath))
             }
-
-            Spacer(modifier = Modifier.height(32.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EditProfileTopBar(
-    onBackClick: () -> Unit,
-    appVersion: String
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = DarkSurface,
-        shadowElevation = 4.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBackClick, modifier = Modifier.focusRing(CircleShape)) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = TextPrimary
-                )
-            }
-
-            Text(
-                text = "SaveState - $appVersion",
-                color = TextPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-
-            Text(
-                text = "Edit Profile",
-                color = SaveStateRed,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(end = 16.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun EditProfileGroupHeader(title: String) {
-    Text(
-        text = title,
-        color = SaveStateRed,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 4.dp)
-    )
-}
-
-@Composable
-private fun EditProfileSection(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            color = SaveStateRed.copy(alpha = 0.9f),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-        )
-
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp)),
-            color = DarkSurfaceVariant,
-            shape = RoundedCornerShape(4.dp),
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                SaveStateRed.copy(alpha = 0.3f)
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                content = content
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReadOnlyRow(label: String, value: String) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            color = TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(4.dp))
-                .background(DarkSurface)
-                .border(
-                    width = 1.dp,
-                    color = TextMuted.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(4.dp)
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            Text(
-                text = value,
-                color = TextPrimary,
-                fontSize = 13.sp
-            )
         }
     }
 }

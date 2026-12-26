@@ -79,7 +79,7 @@ object TutorialStrings {
 
     const val SELECT_PROFILE_TITLE = "Select a Profile"
     const val SELECT_PROFILE_BODY =
-        "Tap any row to select a profile. The red bar on the left shows which one is " +
+        "Tap any row to select a profile. The colored bar under it shows which one is " +
         "currently active — the action buttons below work on that profile."
 
     const val BACKUP_TITLE = "Backup"

@@ -2,62 +2,30 @@ package com.savestate.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.savestate.app.data.SaveJobs
 import com.savestate.app.ui.theme.*
 import com.savestate.app.ui.tutorial.tutorialTarget
-
-
-/**
- * Section header matching SaveState desktop style
- * Red text with subtle styling like "Profiles", "Actions", "General"
- */
-@Composable
-fun SectionHeader(
-    title: String,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    /** Single header in landscape side rail (tighter padding) */
-    forRail: Boolean = false
-) {
-    if (forRail) {
-        Text(
-            text = title,
-            color = SaveStateRed,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            modifier = modifier.padding(start = 5.dp, top = 2.dp, bottom = 6.dp)
-        )
-    } else {
-        val top = if (compact) 4.dp else 12.dp
-        val bottom = if (compact) 2.dp else 6.dp
-        Text(
-            text = title,
-            color = SaveStateRed,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.5.sp,
-            modifier = modifier.padding(start = 8.dp, top = top, bottom = bottom)
-        )
-    }
-}
 
 /**
  * Gamepad button badge (Xbox style: green A, red B, blue X, yellow Y)
@@ -65,7 +33,8 @@ fun SectionHeader(
 @Composable
 fun GamepadBadge(
     label: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp
 ) {
     val bgColor = when (label.uppercase()) {
         "A" -> BadgeA
@@ -76,402 +45,228 @@ fun GamepadBadge(
     }
     Box(
         modifier = modifier
-            .size(16.dp)
+            .size(size)
             .background(bgColor, CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            color = Color.White,
-            fontSize = 9.sp,
+            color = badgeText(bgColor),
+            fontSize = (size.value * 0.56f).sp,
             fontWeight = FontWeight.Bold,
-            lineHeight = 9.sp
+            lineHeight = (size.value * 0.56f).sp
         )
     }
 }
 
+/** White cannot be read on the yellow of Y. */
+fun badgeText(badge: Color): Color = if (badge == BadgeY) Color(0xFF1E1E1E) else Color.White
+
+/** What a button does, that decides its colors: the same everywhere, as on the desktop. */
+enum class ButtonKind {
+    NORMAL,
+    /** Green: it confirms */
+    SAVE,
+    /** Red: it deletes */
+    DANGER,
+    BACKUP,
+    RESTORE,
+    MANAGE
+}
+
 /**
- * Action button matching SaveState desktop style
- * Used for Backup, Restore, Manage Backups buttons
+ * Every button of the app.
+ *
+ * @param gamepadBadge the button of the gamepad that does the same, shown in place of the icon
+ * @param isBusy it is doing its work: a spinner in place of the icon
  */
 @Composable
-fun SaveStateButton(
+fun AppButton(
     text: String,
-    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    kind: ButtonKind = ButtonKind.NORMAL,
     enabled: Boolean = true,
-    isPrimary: Boolean = false,
-    accentColor: Color = SaveStateRed,
-    compact: Boolean = false,
-    /** Narrower height for dense landscape side rail */
-    dense: Boolean = false,
-    /** Unified landscape rail column (fixed width, no scrolling) */
-    railStyle: Boolean = false,
-    railExtraDense: Boolean = false,
+    height: Dp = 44.dp,
     gamepadBadge: String? = null,
-    isFocused: Boolean = false
+    isBusy: Boolean = false
 ) {
-    val buttonHeight = when {
-        railStyle && railExtraDense -> 28.dp
-        railStyle -> 31.dp
-        dense && compact -> 34.dp
-        compact -> 38.dp
-        else -> 44.dp
+    val colors = LocalAppColors.current
+    val isAction = kind == ButtonKind.BACKUP || kind == ButtonKind.RESTORE || kind == ButtonKind.MANAGE
+    val container = when (kind) {
+        ButtonKind.NORMAL -> colors.button
+        ButtonKind.SAVE -> colors.save
+        ButtonKind.DANGER -> colors.danger
+        else -> colors.action
     }
-    val verticalPad = when {
-        railStyle && railExtraDense -> 2.dp
-        railStyle -> 3.dp
-        dense && compact -> 4.dp
-        else -> 8.dp
+    val border = when (kind) {
+        ButtonKind.NORMAL -> colors.buttonBorder
+        ButtonKind.SAVE -> colors.saveBorder
+        ButtonKind.DANGER -> colors.dangerBorder
+        else -> colors.actionBorder
     }
-    val iconSize = when {
-        railStyle && railExtraDense -> 14.dp
-        railStyle -> 15.dp
-        dense && compact -> 16.dp
-        else -> 18.dp
-    }
-    val fontSz = when {
-        railStyle && railExtraDense -> 11.sp
-        railStyle -> 11.5.sp
-        dense && compact -> 12.sp
-        else -> 13.sp
-    }
-    val horizontalPad = if (railStyle) {
-        if (railExtraDense) 6.dp else 8.dp
-    } else {
-        10.dp
+    val content = when (kind) {
+        ButtonKind.NORMAL -> colors.textPrimary
+        ButtonKind.SAVE, ButtonKind.DANGER -> colors.onAccent
+        ButtonKind.BACKUP -> colors.backupText
+        ButtonKind.RESTORE -> colors.restoreText
+        ButtonKind.MANAGE -> colors.manageText
     }
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(buttonHeight).focusRing(),
-        shape = RoundedCornerShape(4.dp),
+        modifier = modifier.height(height).focusRing(BoxShape),
+        shape = BoxShape,
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (isPrimary) accentColor.copy(alpha = 0.15f) else Color.Transparent,
-            contentColor = if (isPrimary) accentColor else TextPrimary,
-            disabledContainerColor = Color.Transparent,
-            disabledContentColor = TextMuted
+            containerColor = container,
+            contentColor = content,
+            disabledContainerColor = if (isAction) colors.action else Color.Transparent,
+            disabledContentColor = if (isBusy) content else colors.disabledText
         ),
-        border = BorderStroke(
-            width = if (isFocused) 2.dp else 1.dp,
-            color = if (isFocused) {
-                accentColor
-            } else if (enabled) {
-                if (isPrimary) accentColor else TextMuted
-            } else {
-                TextMuted.copy(alpha = 0.5f)
-            }
-        ),
-        contentPadding = PaddingValues(horizontal = horizontalPad, vertical = verticalPad)
+        border = BorderStroke(1.dp, if (enabled) border else colors.disabledBorder),
+        contentPadding = PaddingValues(horizontal = 8.dp)
     ) {
-        if (gamepadBadge != null) {
-            GamepadBadge(label = gamepadBadge)
-            Spacer(modifier = Modifier.width(if (railStyle) 3.dp else 4.dp))
+        val iconSize = if (height < 36.dp) 17.dp else 20.dp
+        when {
+            isBusy -> CircularProgressIndicator(
+                modifier = Modifier.size(iconSize - 2.dp), color = content, strokeWidth = 2.dp
+            )
+            gamepadBadge != null -> GamepadBadge(label = gamepadBadge, size = iconSize)
+            icon != null -> Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
         }
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(iconSize)
-        )
-        Spacer(modifier = Modifier.width(if (railStyle) 3.dp else 4.dp))
+        if (isBusy || gamepadBadge != null || icon != null) Spacer(modifier = Modifier.width(6.dp))
+        // With big text sizes the words get smaller until they fit, instead of ending with dots
+        val configuration = LocalConfiguration.current
+        var fontScale by remember(text, configuration) { mutableFloatStateOf(1f) }
         Text(
             text = text,
-            fontSize = fontSz,
-            fontWeight = FontWeight.Medium,
+            fontSize = (if (height < 36.dp) 13.sp else 14.sp) * fontScale,
+            fontWeight = if (kind == ButtonKind.NORMAL) FontWeight.Medium else FontWeight.Bold,
             maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (it.isLineEllipsized(0) && fontScale > 0.6f) fontScale -= 0.05f }
         )
     }
 }
 
-
-/**
- * Actions section with Backup, Restore, Manage Backups buttons
- * Matches desktop app "Actions" section layout
- */
-@Composable
-fun ActionsSection(
-    onBackupClick: () -> Unit,
-    onRestoreClick: () -> Unit,
-    onManageBackupsClick: () -> Unit,
-    hasProfileSelected: Boolean,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    stackVertically: Boolean = false,
-    tightSpacing: Boolean = false,
-    controllerMode: Boolean = false
+/** Backup, Restore, Manage, New Profile and Settings: what the buttons of the main screen need. */
+class MainActions(
+    val onBackup: () -> Unit,
+    val onRestore: () -> Unit,
+    val onManageBackups: () -> Unit,
+    val onNewProfile: () -> Unit,
+    val onSettings: () -> Unit,
+    val hasProfileSelected: Boolean,
+    /** The work that is being done now, null when there is none */
+    val running: SaveJobs.Kind?,
+    val controllerMode: Boolean
 ) {
-    val gap = if (tightSpacing) 4.dp else 6.dp
-    val dense = tightSpacing
-    Column(modifier = modifier.fillMaxWidth()) {
-        SectionHeader(title = "Actions", compact = compact)
+    fun badge(label: String): String? = label.takeIf { controllerMode }
+}
 
-        if (stackVertically) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (tightSpacing) 4.dp else 8.dp),
-                verticalArrangement = Arrangement.spacedBy(gap)
-            ) {
-                SaveStateButton(
-                    text = "Backup",
-                    icon = Icons.Filled.Save,
-                    onClick = onBackupClick,
-                    enabled = hasProfileSelected,
-                    isPrimary = true,
-                    accentColor = ButtonGreen,
-                    compact = compact,
-                    dense = dense,
-                    gamepadBadge = if (controllerMode) "A" else null,
-                    modifier = Modifier.fillMaxWidth().tutorialTarget("backup_btn")
-                )
-                SaveStateButton(
-                    text = "Restore",
-                    icon = Icons.Filled.Restore,
-                    onClick = onRestoreClick,
-                    enabled = hasProfileSelected,
-                    isPrimary = true,
-                    accentColor = ButtonBlue,
-                    compact = compact,
-                    dense = dense,
-                    gamepadBadge = if (controllerMode) "X" else null,
-                    modifier = Modifier.fillMaxWidth().tutorialTarget("restore_btn")
-                )
-                SaveStateButton(
-                    text = "Manage",
-                    icon = Icons.Filled.Folder,
-                    onClick = onManageBackupsClick,
-                    enabled = hasProfileSelected,
-                    compact = compact,
-                    dense = dense,
-                    gamepadBadge = if (controllerMode) "Y" else null,
-                    modifier = Modifier.fillMaxWidth().tutorialTarget("manage_btn")
-                )
+@Composable
+private fun BackupButton(actions: MainActions, modifier: Modifier, height: Dp) = AppButton(
+    text = "Backup",
+    icon = LineIcons.Backup,
+    kind = ButtonKind.BACKUP,
+    onClick = actions.onBackup,
+    enabled = actions.hasProfileSelected && actions.running == null,
+    isBusy = actions.running == SaveJobs.Kind.BACKUP,
+    gamepadBadge = actions.badge("A"),
+    height = height,
+    modifier = modifier.tutorialTarget("backup_btn")
+)
+
+@Composable
+private fun RestoreButton(actions: MainActions, modifier: Modifier, height: Dp) = AppButton(
+    text = "Restore",
+    icon = LineIcons.Restore,
+    kind = ButtonKind.RESTORE,
+    onClick = actions.onRestore,
+    enabled = actions.hasProfileSelected && actions.running == null,
+    isBusy = actions.running == SaveJobs.Kind.RESTORE,
+    gamepadBadge = actions.badge("X"),
+    height = height,
+    modifier = modifier.tutorialTarget("restore_btn")
+)
+
+@Composable
+private fun ManageButton(actions: MainActions, text: String, modifier: Modifier, height: Dp) = AppButton(
+    text = text,
+    icon = LineIcons.ManageBackups,
+    kind = ButtonKind.MANAGE,
+    onClick = actions.onManageBackups,
+    enabled = actions.hasProfileSelected,
+    gamepadBadge = actions.badge("Y"),
+    height = height,
+    modifier = modifier.tutorialTarget("manage_btn")
+)
+
+@Composable
+private fun NewProfileButton(actions: MainActions, focus: FocusRequester, modifier: Modifier, height: Dp) = AppButton(
+    text = "New Profile...",
+    icon = LineIcons.Add,
+    onClick = actions.onNewProfile,
+    gamepadBadge = actions.badge("St"),
+    height = height,
+    modifier = modifier.focusRequester(focus).tutorialTarget("new_profile_btn")
+)
+
+@Composable
+private fun SettingsButton(actions: MainActions, modifier: Modifier, height: Dp) = AppButton(
+    text = "Settings",
+    icon = LineIcons.Settings,
+    onClick = actions.onSettings,
+    gamepadBadge = actions.badge("Bk"),
+    height = height,
+    modifier = modifier
+)
+
+/** The "Actions" and "General" boxes under the list, as on the desktop. */
+@Composable
+fun ActionBoxes(actions: MainActions, newProfileFocus: FocusRequester, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupBox(title = "Actions") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BackupButton(actions, Modifier.weight(1f), 48.dp)
+                RestoreButton(actions, Modifier.weight(1f), 48.dp)
+                ManageButton(actions, "Manage", Modifier.weight(1f), 48.dp)
             }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SaveStateButton(
-                    text = "Backup",
-                    icon = Icons.Filled.Save,
-                    onClick = onBackupClick,
-                    enabled = hasProfileSelected,
-                    isPrimary = true,
-                    accentColor = ButtonGreen,
-                    gamepadBadge = if (controllerMode) "A" else null,
-                    modifier = Modifier.weight(1f).tutorialTarget("backup_btn")
-                )
-                SaveStateButton(
-                    text = "Restore",
-                    icon = Icons.Filled.Restore,
-                    onClick = onRestoreClick,
-                    enabled = hasProfileSelected,
-                    isPrimary = true,
-                    accentColor = ButtonBlue,
-                    gamepadBadge = if (controllerMode) "X" else null,
-                    modifier = Modifier.weight(1f).tutorialTarget("restore_btn")
-                )
-                SaveStateButton(
-                    text = "Manage",
-                    icon = Icons.Filled.Folder,
-                    onClick = onManageBackupsClick,
-                    enabled = hasProfileSelected,
-                    gamepadBadge = if (controllerMode) "Y" else null,
-                    modifier = Modifier.weight(1f).tutorialTarget("manage_btn")
-                )
+        }
+        GroupBox(title = "General") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NewProfileButton(actions, newProfileFocus, Modifier.weight(1f), 44.dp)
+                SettingsButton(actions, Modifier.weight(1f), 44.dp)
             }
         }
     }
 }
 
-
 /**
- * General section with New Profile and Settings buttons
- * Matches desktop app "General" section
+ * The same buttons in a column at the side, in landscape. It never scrolls: the buttons get lower
+ * when there is little room.
  */
 @Composable
-fun GeneralSection(
-    onNewProfileClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-    stackVertically: Boolean = false,
-    tightSpacing: Boolean = false,
-    controllerMode: Boolean = false,
-    newProfileFocus: FocusRequester = remember { FocusRequester() }
-) {
-    val gap = if (tightSpacing) 4.dp else 6.dp
-    val dense = tightSpacing
-    Column(modifier = modifier.fillMaxWidth()) {
-        SectionHeader(title = "General", compact = compact)
-
-        if (stackVertically) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (tightSpacing) 4.dp else 8.dp),
-                verticalArrangement = Arrangement.spacedBy(gap)
-            ) {
-                SaveStateButton(
-                    text = "New Profile...",
-                    icon = Icons.Filled.Add,
-                    onClick = onNewProfileClick,
-                    isPrimary = true,
-                    accentColor = SaveStateRed,
-                    compact = compact,
-                    dense = dense,
-                    gamepadBadge = if (controllerMode) "St" else null,
-                    modifier = Modifier.fillMaxWidth().focusRequester(newProfileFocus).tutorialTarget("new_profile_btn")
-                )
-                SaveStateButton(
-                    text = "Settings",
-                    icon = Icons.Filled.Settings,
-                    onClick = onSettingsClick,
-                    compact = compact,
-                    dense = dense,
-                    gamepadBadge = if (controllerMode) "Bk" else null,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SaveStateButton(
-                    text = "New Profile...",
-                    icon = Icons.Filled.Add,
-                    onClick = onNewProfileClick,
-                    isPrimary = true,
-                    accentColor = SaveStateRed,
-                    gamepadBadge = if (controllerMode) "St" else null,
-                    modifier = Modifier.weight(1f).focusRequester(newProfileFocus).tutorialTarget("new_profile_btn")
-                )
-                SaveStateButton(
-                    text = "Settings",
-                    icon = Icons.Filled.Settings,
-                    onClick = onSettingsClick,
-                    gamepadBadge = if (controllerMode) "Bk" else null,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-    }
-}
-
-
-/**
- * Landscape side column: Backup / Restore / Manage backups + New profile / Settings.
- * No vertical scroll — [extraDense] shrinks buttons when vertical space is tight.
- */
-@Composable
-fun LandscapeUnifiedActionRail(
-    onBackupClick: () -> Unit,
-    onRestoreClick: () -> Unit,
-    onManageBackupsClick: () -> Unit,
-    onNewProfileClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-    hasProfileSelected: Boolean,
-    extraDense: Boolean,
-    modifier: Modifier = Modifier,
-    controllerMode: Boolean = false,
-    newProfileFocus: FocusRequester = remember { FocusRequester() }
-) {
-    val gap = if (extraDense) 2.dp else 4.dp
-    val railWidth = if (extraDense) 144.dp else 154.dp
-    Surface(
-        modifier = modifier
-            .width(railWidth)
-            .fillMaxHeight(),
-        color = DarkSurfaceVariant,
-        shape = RoundedCornerShape(4.dp),
-        border = BorderStroke(1.dp, SaveStateRed.copy(alpha = 0.3f))
+fun ActionRail(actions: MainActions, newProfileFocus: FocusRequester, modifier: Modifier = Modifier) {
+    GroupBox(
+        title = "Actions",
+        fill = true,
+        modifier = modifier.width(172.dp),
+        padding = PaddingValues(start = 8.dp, end = 8.dp, top = 14.dp, bottom = 8.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = if (extraDense) 5.dp else 6.dp, vertical = if (extraDense) 4.dp else 6.dp)
-        ) {
-            SectionHeader(title = "Actions", compact = true, forRail = true)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(gap)
-            ) {
-                SaveStateButton(
-                    text = "Backup",
-                    icon = Icons.Filled.Save,
-                    onClick = onBackupClick,
-                    enabled = hasProfileSelected,
-                    isPrimary = true,
-                    accentColor = ButtonGreen,
-                    railStyle = true,
-                    railExtraDense = extraDense,
-                    gamepadBadge = if (controllerMode) "A" else null,
-                    modifier = Modifier.fillMaxWidth().tutorialTarget("backup_btn")
-                )
-                SaveStateButton(
-                    text = "Restore",
-                    icon = Icons.Filled.Restore,
-                    onClick = onRestoreClick,
-                    enabled = hasProfileSelected,
-                    isPrimary = true,
-                    accentColor = ButtonBlue,
-                    railStyle = true,
-                    railExtraDense = extraDense,
-                    gamepadBadge = if (controllerMode) "X" else null,
-                    modifier = Modifier.fillMaxWidth().tutorialTarget("restore_btn")
-                )
-                SaveStateButton(
-                    text = "Manage backups",
-                    icon = Icons.Filled.Folder,
-                    onClick = onManageBackupsClick,
-                    enabled = hasProfileSelected,
-                    railStyle = true,
-                    railExtraDense = extraDense,
-                    gamepadBadge = if (controllerMode) "Y" else null,
-                    modifier = Modifier.fillMaxWidth().tutorialTarget("manage_btn")
-                )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            HorizontalDivider(color = DarkSurface, thickness = 1.dp)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = gap),
-                verticalArrangement = Arrangement.spacedBy(gap)
-            ) {
-                SaveStateButton(
-                    text = "New Profile...",
-                    icon = Icons.Filled.Add,
-                    onClick = onNewProfileClick,
-                    isPrimary = true,
-                    accentColor = SaveStateRed,
-                    railStyle = true,
-                    railExtraDense = extraDense,
-                    gamepadBadge = if (controllerMode) "St" else null,
-                    modifier = Modifier.fillMaxWidth().focusRequester(newProfileFocus).tutorialTarget("new_profile_btn")
-                )
-                SaveStateButton(
-                    text = "Settings",
-                    icon = Icons.Filled.Settings,
-                    onClick = onSettingsClick,
-                    railStyle = true,
-                    railExtraDense = extraDense,
-                    gamepadBadge = if (controllerMode) "Bk" else null,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        BoxWithConstraints {
+            // Five buttons, three gaps between them and one bigger in the middle
+            val gap = if (maxHeight < 210.dp) 4.dp else 6.dp
+            val height = ((maxHeight - gap * 5) / 5).coerceIn(28.dp, 44.dp)
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                BackupButton(actions, Modifier.fillMaxWidth(), height)
+                RestoreButton(actions, Modifier.fillMaxWidth(), height)
+                ManageButton(actions, "Manage Backups", Modifier.fillMaxWidth(), height)
+                Spacer(modifier = Modifier.weight(1f))
+                NewProfileButton(actions, newProfileFocus, Modifier.fillMaxWidth(), height)
+                SettingsButton(actions, Modifier.fillMaxWidth(), height)
             }
         }
     }
 }
-

@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.view.KeyEvent
 import android.view.WindowManager
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -60,6 +61,7 @@ import com.savestate.app.controller.GamepadManager
 import com.savestate.app.controller.GamepadWindowCallback
 import com.savestate.app.controller.KeyAnswer
 import com.savestate.app.controller.KeyPlace
+import com.savestate.app.ui.theme.LocalAppColors
 import com.savestate.app.ui.theme.TextPrimary
 
 val LocalGamepad = staticCompositionLocalOf<GamepadManager> { error("No gamepad") }
@@ -174,7 +176,8 @@ fun GamepadMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val gamepad = LocalGamepad.current
-    DropdownMenu(expanded, onDismissRequest, modifier) {
+    val border = Modifier.border(1.dp, LocalAppColors.current.line, RoundedCornerShape(4.dp))
+    DropdownMenu(expanded, onDismissRequest, border.then(modifier)) {
         val view = LocalView.current
         val confirmKey = remember { ConfirmKey() }
         Column(

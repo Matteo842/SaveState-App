@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.documentfile.provider.DocumentFile
 import com.savestate.app.controller.GamepadAction
 import com.savestate.app.controller.GamepadRouter
+import com.savestate.app.ui.theme.AppTheme
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 
@@ -26,6 +27,8 @@ class SettingsManager(
         private const val KEY_ROOT_MODE = "rootModeEnabled"
         private const val KEY_DARK_THEME = "darkThemeEnabled"
         private const val DEFAULT_DARK_THEME = true
+        /** Which of the two dark themes: it stays written while Light is on. */
+        private const val KEY_OLED_THEME = "oledThemeEnabled"
         private const val KEY_CONTROLLER_MAPPINGS = "controllerMappings"
     }
 
@@ -97,31 +100,46 @@ class SettingsManager(
     fun setRootModeEnabled(enabled: Boolean) = set(KEY_ROOT_MODE, enabled)
 
     /**
-     * Reads the persisted theme preference. Defaults to dark for parity with
-     * previous app behavior.
+     * The theme of the user, Dark when nothing is written.
      *
      * Returns null only while the settings are being read and the last theme is not known
      * (first start after an update): it is better to wait than to show the wrong one.
      */
-    fun isDarkThemeEnabled(state: AppStorage.State): Boolean? {
+    fun getTheme(state: AppStorage.State): AppTheme? {
         val settings = values.value
         return when {
-            settings.has(KEY_DARK_THEME) -> settings.optBoolean(KEY_DARK_THEME, DEFAULT_DARK_THEME)
-            state.isLoaded -> DEFAULT_DARK_THEME
-            startPrefs.contains(KEY_DARK_THEME) -> startPrefs.getBoolean(KEY_DARK_THEME, DEFAULT_DARK_THEME)
-            state.problem != null -> DEFAULT_DARK_THEME
+            settings.has(KEY_DARK_THEME) || settings.has(KEY_OLED_THEME) || state.isLoaded -> themeOf(
+                isDark = settings.optBoolean(KEY_DARK_THEME, DEFAULT_DARK_THEME),
+                isOled = settings.optBoolean(KEY_OLED_THEME, false)
+            )
+            startPrefs.contains(KEY_DARK_THEME) -> themeOf(
+                isDark = startPrefs.getBoolean(KEY_DARK_THEME, DEFAULT_DARK_THEME),
+                isOled = startPrefs.getBoolean(KEY_OLED_THEME, false)
+            )
+            state.problem != null -> AppTheme.DARK
             else -> null
         }
     }
 
-    /** Remembers the theme for the next start. */
-    fun rememberTheme(isDark: Boolean) {
-        startPrefs.edit().putBoolean(KEY_DARK_THEME, isDark).apply()
+    private fun themeOf(isDark: Boolean, isOled: Boolean): AppTheme = when {
+        !isDark -> AppTheme.LIGHT
+        isOled -> AppTheme.OLED
+        else -> AppTheme.DARK
     }
 
-    /**
-     * Persists the dark-theme preference. When true → dark palette, false → light.
-     */
+    /** Remembers the theme for the next start. */
+    fun rememberTheme(theme: AppTheme) {
+        startPrefs.edit()
+            .putBoolean(KEY_DARK_THEME, theme.isDark)
+            .putBoolean(KEY_OLED_THEME, theme == AppTheme.OLED)
+            .apply()
+    }
+
+    fun setTheme(theme: AppTheme) = storage.updateSettings {
+        it.put(KEY_DARK_THEME, theme.isDark).put(KEY_OLED_THEME, theme == AppTheme.OLED)
+    }
+
+    /** The sun and moon button: to Light and back to the dark theme that was there before. */
     fun setDarkThemeEnabled(enabled: Boolean) = set(KEY_DARK_THEME, enabled)
 
     /**

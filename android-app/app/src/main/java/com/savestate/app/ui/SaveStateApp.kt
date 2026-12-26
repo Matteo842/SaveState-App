@@ -34,6 +34,7 @@ import com.savestate.app.ui.screens.ControllerSettingsScreen
 import com.savestate.app.ui.screens.EditProfileScreen
 import com.savestate.app.ui.screens.MainScreen
 import com.savestate.app.ui.screens.SettingsScreen
+import com.savestate.app.ui.theme.AppTheme
 import com.savestate.app.ui.theme.SaveStateTheme
 import com.savestate.app.ui.tutorial.TutorialCallbacks
 import com.savestate.app.ui.tutorial.TutorialOverlay
@@ -50,15 +51,13 @@ fun SaveStateApp(model: MainViewModel, onOpenPlayStore: () -> Unit, onRetryLicen
     val settings by model.settings.values.collectAsState()
 
     // Null for a moment at the first start after an update: nothing is drawn.
-    val isDarkTheme = remember(settings, storageState) {
-        model.settings.isDarkThemeEnabled(storageState)
-    } ?: return
+    val theme = remember(settings, storageState) { model.settings.getTheme(storageState) } ?: return
 
-    LaunchedEffect(isDarkTheme, storageState.isLoaded) {
-        if (storageState.isLoaded) model.settings.rememberTheme(isDarkTheme)
+    LaunchedEffect(theme, storageState.isLoaded) {
+        if (storageState.isLoaded) model.settings.rememberTheme(theme)
     }
 
-    SaveStateTheme(darkTheme = isDarkTheme) {
+    SaveStateTheme(theme = theme) {
         // Backed by a process-level cache: a rotation does not check again.
         val licenseStatus by LicenseGate.status.collectAsState()
         when (val status = licenseStatus) {
@@ -70,20 +69,20 @@ fun SaveStateApp(model: MainViewModel, onOpenPlayStore: () -> Unit, onRetryLicen
                 onRetry = onRetryLicense
             )
             LicenseStatus.Ok -> CompositionLocalProvider(LocalGamepad provides model.gamepad) {
-                AppContent(model, isDarkTheme)
+                AppContent(model, theme)
             }
         }
     }
 }
 
 @Composable
-private fun AppContent(model: MainViewModel, isDarkTheme: Boolean) {
+private fun AppContent(model: MainViewModel, theme: AppTheme) {
     val state by model.state.collectAsState()
 
     LaunchedEffect(Unit) { model.onAppShown() }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        OpenScreen(model, state, isDarkTheme)
+        OpenScreen(model, state, theme)
         // Always the last one, so that it is above the screen.
         Tutorial(model, state)
     }
@@ -91,19 +90,18 @@ private fun AppContent(model: MainViewModel, isDarkTheme: Boolean) {
 }
 
 @Composable
-private fun OpenScreen(model: MainViewModel, state: MainUiState, isDarkTheme: Boolean) {
+private fun OpenScreen(model: MainViewModel, state: MainUiState, theme: AppTheme) {
     // The screens with something to save have their own.
     BackHandler(enabled = state.screen != Screen.MAIN, onBack = model::closeScreen)
 
     when (state.screen) {
-        Screen.MAIN -> Main(model, state, isDarkTheme)
-        Screen.SETTINGS -> Settings(model, state)
+        Screen.MAIN -> Main(model, state, theme)
+        Screen.SETTINGS -> Settings(model, state, theme)
         Screen.EDIT_PROFILE -> state.editingProfile?.let { profile ->
             EditProfileScreen(
                 profile = profile,
                 onSave = { name -> model.renameProfile(profile.id, name) },
-                onClose = model::closeScreen,
-                appVersion = APP_VERSION
+                onClose = model::closeScreen
             )
         }
         Screen.CONTROLLER_SETTINGS -> {
@@ -112,15 +110,14 @@ private fun OpenScreen(model: MainViewModel, state: MainUiState, isDarkTheme: Bo
                 initialMappings = remember { model.settings.getControllerMappings() },
                 controllerConnected = controllerConnected,
                 onSave = model::saveControllerMappings,
-                onClose = model::closeScreen,
-                appVersion = APP_VERSION
+                onClose = model::closeScreen
             )
         }
     }
 }
 
 @Composable
-private fun Main(model: MainViewModel, state: MainUiState, isDarkTheme: Boolean) {
+private fun Main(model: MainViewModel, state: MainUiState, theme: AppTheme) {
     val storageState by model.storageState.collectAsState()
     MainScreen(
         profiles = state.sortedProfiles,
@@ -134,20 +131,20 @@ private fun Main(model: MainViewModel, state: MainUiState, isDarkTheme: Boolean)
         onManageBackupsClick = model::openManageBackups,
         onNewProfileClick = model::openNewProfile,
         onSettingsClick = { model.openScreen(Screen.SETTINGS) },
-        onThemeToggle = { model.settings.setDarkThemeEnabled(!isDarkTheme) },
+        onThemeToggle = { model.settings.setDarkThemeEnabled(!theme.isDark) },
         onControllerClick = { model.openScreen(Screen.CONTROLLER_SETTINGS) },
-        isDarkTheme = isDarkTheme,
-        appVersion = APP_VERSION,
+        isDarkTheme = theme.isDark,
+        running = state.jobs.running,
         emptyMessage = when {
             storageState.isLoaded -> null
             storageState.problem == null -> "Loading profiles..."
-            else -> "The backup folder cannot be reached.\nYour profiles will come back with it."
+            else -> "The backup folder cannot be reached\nYour profiles will come back with it."
         }
     )
 }
 
 @Composable
-private fun Settings(model: MainViewModel, state: MainUiState) {
+private fun Settings(model: MainViewModel, state: MainUiState, theme: AppTheme) {
     val context = LocalContext.current
     val values by model.settings.values.collectAsState()
     val accessStatus by model.accessStatus.collectAsState()
@@ -167,6 +164,8 @@ private fun Settings(model: MainViewModel, state: MainUiState) {
         onBackClick = model::closeScreen,
         onBrowseBackupPath = model::browseBackupFolder,
         onResetToDefault = model::resetBackupFolder,
+        theme = theme,
+        onThemeChange = model.settings::setTheme,
         appVersion = APP_VERSION
     )
 }
