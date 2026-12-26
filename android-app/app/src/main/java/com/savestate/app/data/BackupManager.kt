@@ -358,12 +358,28 @@ class BackupManager(
      */
     private fun openSaveFolder(profile: GameProfile, canBeMissing: Boolean = false): OpenedFolder {
         if (profile.requiresRoot) cards.checkInDevice(profile.savePath)
-        val numbered = numberedFoldersOf(profile) ?: return openFolder(profile, canBeMissing)
+        val numbered = numberedFoldersOf(profile)
+            ?: return openFolder(profile, canBeMissing).also { checkFinished(profile, it.folder) }
         // Only the emulator can make these folders: a missing one is never made here.
         val folder = numbered.findFolder(SaveOwner.fromText(profile.saveOwner), scanFolder(profile, profile.savePath)) {
             profile.parentPath?.let { scanFolder(profile, it) }?.folders.orEmpty()
         }
         return openFolder(profile.copy(savePath = folder.address), canBeMissing = false)
+    }
+
+    private fun checkFinished(profile: GameProfile, folder: SaveFolder) {
+        val selection = SaveSelection(profile.gameFilePrefix, profile.emulator)
+        if (selection.folderNames == null || !selection.isUnfinished(folder.listFiles(false).map { it.path })) return
+        throw BackupProblem(
+            "${profile.emulator} has not finished writing this save, so nothing was done.\n" +
+                "If the game is running, close it. If not, start it there once so that it can finish, close it and try again."
+        )
+    }
+
+    /** @param open gives the folder with this path below the save folder, "" for the save folder itself */
+    private fun foldersOf(profile: GameProfile, open: (String) -> SaveFolder): SaveFolder {
+        val names = SaveSelection(profile.gameFilePrefix, profile.emulator).folderNames ?: return open("")
+        return SomeFolders(open(""), names, open)
     }
 
     private fun numberedFoldersOf(profile: GameProfile): NumberedFolders? =
@@ -382,9 +398,10 @@ class BackupManager(
     private fun openFolder(profile: GameProfile, canBeMissing: Boolean): OpenedFolder {
         if (profile.requiresRoot) {
             val files = protectedAccess.filesFor(profile.savePath)
-            return OpenedFolder(
-                PrivilegedSaveFolder(files, profile.savePath, File(workDir, "protected")), name = ""
-            )
+            val folder = foldersOf(profile) { below ->
+                PrivilegedSaveFolder(files, "${profile.savePath}/$below".trimEnd('/'), File(workDir, "protected"))
+            }
+            return OpenedFolder(folder, name = "")
         }
 
         val sourceUri = Uri.parse(profile.savePath)
@@ -407,7 +424,7 @@ class BackupManager(
             )
         }
         val name = document.name ?: lastFolderIn(profile.savePath)
-        return OpenedFolder(SafSaveFolder(documents, document.uri), name)
+        return OpenedFolder(foldersOf(profile) { SafSaveFolder(documents, document.uri, it) }, name)
     }
 
     /** The place where the missing folder has to be, null when nothing of it can be opened. */
@@ -425,7 +442,7 @@ class BackupManager(
         }
         val folder = DocumentFile.fromTreeUri(context, existing)?.takeIf { it.isDirectory } ?: return null
         Log.w(TAG, "The save folder is missing: \"$path\" will be made again")
-        return OpenedFolder(SafSaveFolder(documents, folder.uri, path), name)
+        return OpenedFolder(foldersOf(profile) { SafSaveFolder(documents, folder.uri, "$path/$it".trimEnd('/')) }, name)
     }
 
     /** "content://.../primary%3APSP%2FSAVEDATA" or "/data/.../SAVEDATA" -> "SAVEDATA" */

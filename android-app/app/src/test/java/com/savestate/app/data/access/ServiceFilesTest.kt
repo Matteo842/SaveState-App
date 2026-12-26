@@ -223,6 +223,16 @@ class ServiceFilesTest {
         assertFalse(safetyDir.exists())
     }
 
+    /** Peanuts Native makes its files so that the others can only read them: saving once in the game does not help. */
+    @Test
+    fun aFileThatCanOnlyBeReadIsExplained() {
+        val service = FakeService("a" to "old".toByteArray()).apply { notWritable = "$SAVES/a" }
+        val problem = assertThrows(BackupProblem::class.java) { restore(service, "a" to "new".toByteArray()) }
+        assertTrue(problem.message, "only read it" in problem.message!! && "were not changed" in problem.message!!)
+        assertEquals("old", String(service.files.getValue("$SAVES/a")))
+        assertFalse(safetyDir.exists())
+    }
+
     @Test
     fun problemsKeepTheirReason() {
         val missing = assertThrows(IOException::class.java) { folderOf(FakeService()).open("a") }

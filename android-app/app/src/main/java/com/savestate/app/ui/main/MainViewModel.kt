@@ -369,7 +369,9 @@ class MainViewModel(
         scanJob?.cancel()
         change { copy(dialog = MainDialog.SelectGame(emulator)) }
         // The own provider of the emulator is better: it can also create files.
-        if (canScanProtected(emulator) && emulator.providerAuthority == null) scanProtected(emulator)
+        if (canScanProtected(emulator) && emulator.providerAuthority == null && !emulator.entry.asksForFolder) {
+            scanProtected(emulator)
+        }
     }
 
     /** Protected folders are scanned without asking: Android does not let the user pick them. */

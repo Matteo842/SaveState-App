@@ -12,17 +12,37 @@ import com.savestate.app.data.emulators.Emulators
  *   belong to the profile: the prefix must be followed by the ending of a save file.
  *   Accepting anything after "prefix." is not enough: "Super Mario Bros" would also
  *   take "Super Mario Bros. 3.srm". The endings are in the entry of each emulator.
+ * - With [gamePrefix] and an emulator that keeps a save in more folders (Peanuts Native), the
+ *   prefix is the name of the first folder, and everything in [folderNames] belongs to the profile.
  */
 class SaveSelection(private val gamePrefix: String?, private val emulator: String) {
 
     private val entry = Emulators.named(emulator)
 
+    private val parts = entry?.parts.takeIf { gamePrefix != null }
+
+    /** The folders of this save, null when it is not made of whole folders next to each other. */
+    val folderNames: List<String>? = parts?.endings?.map { "$gamePrefix$it" }
+
     /** RetroArch can sort the saves into one subfolder per core; the others do not. */
-    val searchesSubfolders: Boolean = gamePrefix == null || entry?.sortsInSubfolders == true
+    val searchesSubfolders: Boolean = gamePrefix == null || parts != null || entry?.sortsInSubfolders == true
+
+    /**
+     * True when the emulator has not finished replacing this save.
+     * @param files names of the files that are directly in the save folder
+     */
+    fun isUnfinished(files: Collection<String>): Boolean = parts != null && folderNames.orEmpty().any { folder ->
+        parts.unfinished.any { ending -> files.any { it.equals(folder + ending, ignoreCase = true) } }
+    }
 
     /** @param path path below the save folder, with "/" between the parts */
     fun includes(path: String): Boolean {
         if (gamePrefix == null) return entry?.savedFiles?.matches(path) ?: true
+
+        if (parts != null) {
+            return '/' in path && path.substringBefore('/') in folderNames.orEmpty() &&
+                !parts.notSaved.matches(path.substringAfterLast('/'))
+        }
 
         val folders = path.split('/').dropLast(1)
         if (folders.isNotEmpty() && !searchesSubfolders) return false

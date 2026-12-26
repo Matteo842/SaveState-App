@@ -63,6 +63,8 @@ enum class Emulator(val displayName: String) {
     EDEN("Eden"),
     CEMU("Cemu"),
     KENJI_NX("Kenji-NX"),
+    PEANUTS_NATIVE("Peanuts Native"),
+    BANANA_NATIVE("Banana Native"),
     XENDROID("XenDroid"),
     AX360E("aX360e"),
     SNES9X_EX("Snes9x EX+"),

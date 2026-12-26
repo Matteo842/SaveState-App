@@ -15,6 +15,18 @@ import com.savestate.app.data.model.Emulator
 class OwnProvider(val authority: String, val rootId: String)
 
 /**
+ * For the emulators that keep the save of one game in more than one folder, next to the folders of
+ * the other games. The prefix of the profile (gameFilePrefix) is then the name of the first folder.
+ *
+ * @property endings what follows the prefix in the names of the folders of one save
+ * @property unfinished endings of the files that are next to these folders while the emulator is
+ *           replacing a save. If it was stopped in the middle, it goes on at the next start of the
+ *           game: until then a backup could be half old and half new, and a restore would be undone
+ * @property notSaved names of files in these folders that are not of the save
+ */
+class SaveParts(val endings: List<String>, val unfinished: List<String>, val notSaved: Regex)
+
+/**
  * Everything that the app knows about one emulator. In all the texts "{package}" stands for
  * the package name of the installed version.
  *
@@ -38,6 +50,9 @@ class OwnProvider(val authority: String, val rootId: String)
  *           emulators that keep many games in one folder (see SaveSelection)
  * @property savedFiles paths of the files to save in a save folder that is all of one game, when
  *           there are others that only the emulator can write. null for all of them
+ * @property parts set when the save of a game is in more than one folder
+ * @property asksForFolder ask for the folder also when the protected ones can be scanned, because
+ *           these can have old copies of the saves, which the emulator does not use any more
  * @property sortsInSubfolders the files of a game can also be in folders below the save folder
  */
 class EmulatorEntry(
@@ -52,7 +67,9 @@ class EmulatorEntry(
     val onlyWithProvider: Set<String> = emptySet(),
     val endings: List<String> = SaveSelection.COMMON_ENDINGS,
     val sortsInSubfolders: Boolean = false,
-    val savedFiles: Regex? = null
+    val savedFiles: Regex? = null,
+    val parts: SaveParts? = null,
+    val asksForFolder: Boolean = false
 ) {
     internal val endingPatterns: List<Regex> by lazy { endings.map { Regex(it, RegexOption.IGNORE_CASE) } }
 

@@ -29,4 +29,18 @@ class GameListsTest {
         )
         assertEquals(names, names.mapValues { psp.optString(it.key) })
     }
+
+    /** The ones after the first are from the games that Peanuts Native and Banana Native know. */
+    @Test
+    fun switchIdsHaveTheNameOfTheirGame() {
+        val games = JSONObject(File("src/main/assets/switch_game_database.json").readText()).getJSONObject("games")
+        val names = mapOf(
+            "0100F2C0115B6000" to "The Legend of Zelda™: Tears of the Kingdom",
+            "01006F8002326000" to "Animal Crossing: New Horizons",
+            "0100B04011742000" to "Monster Hunter Rise",
+            "0400C3F00006E000" to "Mario Kart World"
+        )
+        assertEquals(names, names.mapValues { games.optString(it.key) })
+        assertEquals(emptyList<String>(), games.keys().asSequence().filterNot { Regex("[0-9A-Fa-f]{16}").matches(it) }.toList())
+    }
 }

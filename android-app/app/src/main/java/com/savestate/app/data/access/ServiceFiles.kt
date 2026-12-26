@@ -92,8 +92,15 @@ class ServiceFiles(
     override fun checkWritable(paths: List<String>) {
         for (some in paths.chunked(MAX_PATHS)) {
             val path = ask { it.firstNotWritable(some.toTypedArray()) } ?: continue
+            val name = path.substringAfterLast('/')
+            if (name in listFileNames(path.substringBeforeLast('/'))) throw BackupProblem(
+                "\"$name\" cannot be changed: the emulator lets other apps only read it. " +
+                    "Your current saves were not changed.\n" +
+                    "From here this save can be backed up, but not restored without root. If the emulator can keep its " +
+                    "saves in a folder that you choose, use that one and add the game again from there."
+            )
             throw BackupProblem(
-                "\"${path.substringAfterLast('/')}\" cannot be written: the folder of the emulator accepts " +
+                "\"$name\" cannot be written: the folder of the emulator accepts " +
                     "changes only to files that are already there. Your current saves were not changed.\n" +
                     "Start the game, save once so that the emulator makes its files, close it and restore again."
             )

@@ -29,6 +29,10 @@ object Emulators {
     private const val XBOX_HINT = "Close the emulator before a restore. A save belongs to one Xbox profile: after a new " +
         "installation, a new profile does not see the saves of the old one. Save states are not copied."
 
+    // For Peanuts Native and Banana Native, which make their files so that other apps can only read them.
+    private const val SAVES_FOLDER_HINT = "The saves are copied there. Close the game before a backup or a restore.\n" +
+        "Without this folder, Shizuku and Shevery can only make backups."
+
     val all: List<EmulatorEntry> = listOf(
         EmulatorEntry(
             type = Emulator.PPSSPP,
@@ -293,6 +297,31 @@ object Emulators {
             // Call of Duty Mobile: the "optimized" version uses its name.
             onlyWithProvider = setOf("com.garena.game.codm"),
             savedFiles = KenjiNxScanner.SAVED_FILES
+        ),
+        EmulatorEntry(
+            type = Emulator.PEANUTS_NATIVE,
+            packages = listOf("dev.nxnative.android.peanuts"),
+            scanner = PeanutsScanner,
+            folderToPick = "the \"Saves\" folder set in Peanuts Native",
+            pickHint = "Not set yet? In Peanuts Native open Settings, Library, Add folder, Saves, and pick an empty folder. " +
+                SAVES_FOLDER_HINT,
+            // The name that Peanuts Native suggests.
+            usualFolders = listOf("$STORAGE/Switch saves"),
+            protectedFolders = listOf("$APP_FILES/saves"),
+            parts = PeanutsScanner.PARTS,
+            asksForFolder = true
+        ),
+        EmulatorEntry(
+            type = Emulator.BANANA_NATIVE,
+            // From version 0.4.0, and before it
+            packages = listOf("dev.bananative.app", "dev.bananative.android"),
+            scanner = PeanutsScanner,
+            folderToPick = "the \"Saves folder\" set in Banana Native",
+            pickHint = "Not set yet? In Banana Native 0.4.0 or newer open Settings, System, Folders, Saves folder, and pick an empty " +
+                "folder. $SAVES_FOLDER_HINT",
+            protectedFolders = listOf("$APP_FILES/saves"),
+            parts = PeanutsScanner.PARTS,
+            asksForFolder = true
         ),
         // XenDroid and its copy Xendroid+ (.fork), which have the same folders.
         EmulatorEntry(
