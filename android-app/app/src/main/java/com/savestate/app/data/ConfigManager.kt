@@ -129,6 +129,15 @@ class ConfigManager private constructor(private val context: Context) {
     }
     
     /**
+     * Tells whether the app still has the permission that [takePersistentPermission] took. The
+     * user can revoke it, and Android drops the oldest ones when there are too many.
+     */
+    fun hasPersistentPermission(uri: Uri): Boolean =
+        context.contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isReadPermission && it.isWritePermission
+        }
+    
+    /**
      * Gets or creates a DocumentFile for writing files in the base folder.
      */
     fun getBaseDocumentFile(): DocumentFile? {

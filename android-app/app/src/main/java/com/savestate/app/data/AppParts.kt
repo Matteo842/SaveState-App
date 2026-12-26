@@ -1,6 +1,7 @@
 package com.savestate.app.data
 
 import android.content.Context
+import android.net.Uri
 import com.savestate.app.data.access.ProtectedAccess
 import com.savestate.app.data.emulators.SaveFinder
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,9 @@ class AppParts private constructor(context: Context) {
     val jobs = SaveJobs(CoroutineScope(SupervisorJob() + Dispatchers.IO))
     val emulators = EmulatorDetector(context)
     val saveFinder = SaveFinder(context, protectedAccess)
+    val saveFolders = SaveFolderMemory(
+        context.getSharedPreferences(SaveFolderMemory.PREFS_NAME, Context.MODE_PRIVATE)
+    ) { config.hasPersistentPermission(Uri.parse(it)) }
     val tutorial = TutorialPreferences(context)
 
     companion object {

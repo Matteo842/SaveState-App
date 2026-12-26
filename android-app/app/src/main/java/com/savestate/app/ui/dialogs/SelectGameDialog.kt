@@ -80,6 +80,16 @@ fun SelectGameDialog(
         }
     }
 
+    // The games of a picked folder are shown without asking the next time: this is then the only
+    // way to the protected folders.
+    val scanProtectedToo = onScanProtected.takeIf { !scan.isProtected && !scan.isRunning && scan.games.isNotEmpty() }
+    if (scanProtectedToo != null && !isShortScreen()) {
+        ScanProtectedButton(
+            onClick = scanProtectedToo,
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp)
+        )
+    }
+
     // Bottom buttons
     Row(
         modifier = Modifier
@@ -96,9 +106,17 @@ fun SelectGameDialog(
                 modifier = Modifier.weight(1f)
             )
         }
+        // A short screen is wide: there is room for it here
+        if (scanProtectedToo != null && isShortScreen()) {
+            ScanProtectedButton(onClick = scanProtectedToo, modifier = Modifier.weight(1f))
+        }
         AppButton(text = "Cancel", onClick = onDismiss, modifier = Modifier.widthIn(min = 110.dp))
     }
 }
+
+@Composable
+private fun ScanProtectedButton(onClick: () -> Unit, modifier: Modifier) =
+    AppButton(text = "Scan Protected Folders", icon = LineIcons.Lock, onClick = onClick, modifier = modifier)
 
 @Composable
 private fun GameList(games: List<DetectedGame>, onGameSelected: (DetectedGame) -> Unit) {

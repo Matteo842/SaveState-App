@@ -364,30 +364,46 @@ class MainViewModel(
     fun canScanProtected(emulator: EmulatorInfo) =
         settings.isRootModeEnabled() && emulator.protectedFolders.isNotEmpty()
 
-    /** Shows the games of an emulator, or asks for the folder where they are. */
+    /**
+     * Shows the games of an emulator, or asks for the folder where they are. The folder picked the
+     * last time is scanned without asking.
+     */
     fun selectEmulator(emulator: EmulatorInfo) {
         scanJob?.cancel()
         change { copy(dialog = MainDialog.SelectGame(emulator)) }
         // The own provider of the emulator is better: it can also create files.
         if (canScanProtected(emulator) && emulator.providerAuthority == null && !emulator.entry.asksForFolder) {
-            scanProtected(emulator)
+            scan(emulator, isProtected = true) {
+                val found = protectedGames(emulator)
+                // Nothing there: the user may have chosen another folder in the emulator.
+                if (found.games.isNotEmpty()) found
+                else rememberedGames(emulator).let { if (it.isEmpty()) found else GameScan(games = it) }
+            }
+        } else if (parts.saveFolders.folderOf(emulator.packageName) != null) {
+            // Without games the dialog asks for the folder, as the first time.
+            scan(emulator, isProtected = false) { GameScan(games = rememberedGames(emulator)) }
         }
     }
 
+    private fun rememberedGames(emulator: EmulatorInfo): List<DetectedGame> =
+        parts.saveFolders.gamesOf(emulator.packageName) { parts.saveFinder.scanPicked(emulator, Uri.parse(it)) }
+
     /** Protected folders are scanned without asking: Android does not let the user pick them. */
-    fun scanProtected(emulator: EmulatorInfo) = scan(emulator, isProtected = true) {
-        try {
-            GameScan(games = parts.saveFinder.scanProtected(emulator))
-        } catch (e: Exception) {
-            Log.e(TAG, "Protected scan failed: ${e.message}", e)
-            GameScan(problem = e.message ?: "The save folders could not be read.")
-        }
+    fun scanProtected(emulator: EmulatorInfo) = scan(emulator, isProtected = true) { protectedGames(emulator) }
+
+    private fun protectedGames(emulator: EmulatorInfo): GameScan = try {
+        GameScan(games = parts.saveFinder.scanProtected(emulator))
+    } catch (e: Exception) {
+        Log.e(TAG, "Protected scan failed: ${e.message}", e)
+        GameScan(problem = e.message ?: "The save folders could not be read.")
     }
 
     private fun scanPicked(emulator: EmulatorInfo, folder: Uri) = scan(emulator, isProtected = false) {
         try {
             val games = parts.saveFinder.scanPicked(emulator, folder)
             Log.d(TAG, "SAF scan complete. Found ${games.size} saves")
+            // Only a good one: a wrong folder must not take the place of the one that works.
+            if (games.isNotEmpty()) parts.saveFolders.remember(emulator.packageName, folder.toString())
             GameScan(
                 games = games,
                 problem = if (games.isNotEmpty()) null
