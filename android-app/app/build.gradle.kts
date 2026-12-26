@@ -20,6 +20,8 @@ android {
 
     buildTypes {
         debug {
+            // Installs next to the Play Store version, which has another signature.
+            applicationIdSuffix = ".debug"
             // In debug builds the license gate is bypassed entirely so you can
             // sideload and test without waiting for Play Store review.
             // This flag is NEVER true in release builds.
@@ -48,6 +50,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
+    }
+
+    testOptions {
+        // Lets unit tests throw the exceptions of a stopped Android service.
+        unitTests.isReturnDefaultValues = true
     }
 }
 
@@ -80,8 +88,14 @@ dependencies {
     // Root access (libsu)
     implementation("com.github.topjohnwu.libsu:core:6.0.0")
     
+    // Protected folders without root: Shizuku, Shevery and other forks, Sui
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
+
     // Testing
     testImplementation(libs.junit)
+    // The Android one does nothing in unit tests
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

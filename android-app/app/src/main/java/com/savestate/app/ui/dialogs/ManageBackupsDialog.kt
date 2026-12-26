@@ -1,13 +1,14 @@
 package com.savestate.app.ui.dialogs
 
-import android.view.KeyEvent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,98 +16,42 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.savestate.app.controller.GamepadManager
 import com.savestate.app.data.BackupInfo
+import com.savestate.app.ui.components.GamepadDialog
+import com.savestate.app.ui.components.LocalGamepad
+import com.savestate.app.ui.components.dialogHeight
+import com.savestate.app.ui.components.focusRing
+import com.savestate.app.ui.components.isShortScreen
+import com.savestate.app.ui.components.startFocus
 
 /**
- * Dialog for managing backups (delete only).
+ * Dialog for managing backups (delete only). With the gamepad, A deletes the backup that has
+ * the focus, after a question.
  */
 @Composable
 fun ManageBackupsDialog(
     profileName: String,
     backups: List<BackupInfo>,
-    gamepadManager: GamepadManager,
     onDelete: (BackupInfo) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var showDeleteConfirm by remember { mutableStateOf<BackupInfo?>(null) }
-    
-    var focusedBackupIndex by remember { mutableStateOf(if (backups.isNotEmpty()) 0 else -1) }
-    val listState = rememberLazyListState()
-    val controllerMode by gamepadManager.controllerMode.collectAsState()
-    
-    DisposableEffect(gamepadManager, backups, focusedBackupIndex, showDeleteConfirm) {
-        gamepadManager.setDialogKeyCallback { keyEvent ->
-            if (keyEvent.action == KeyEvent.ACTION_DOWN) {
-                when (keyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (backups.isNotEmpty()) {
-                            focusedBackupIndex = (focusedBackupIndex + 1).coerceAtMost(backups.size - 1)
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (backups.isNotEmpty()) {
-                            focusedBackupIndex = (focusedBackupIndex - 1).coerceAtLeast(0)
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_BUTTON_A -> {
-                        val currentConfirm = showDeleteConfirm
-                        if (currentConfirm != null) {
-                            onDelete(currentConfirm)
-                            showDeleteConfirm = null
-                        } else {
-                            if (focusedBackupIndex in backups.indices) {
-                                showDeleteConfirm = backups[focusedBackupIndex]
-                            }
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
-                        if (showDeleteConfirm != null) {
-                            showDeleteConfirm = null
-                        } else {
-                            onDismiss()
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            } else {
-                keyEvent.keyCode in listOf(
-                    KeyEvent.KEYCODE_DPAD_DOWN,
-                    KeyEvent.KEYCODE_DPAD_UP,
-                    KeyEvent.KEYCODE_BUTTON_A,
-                    KeyEvent.KEYCODE_BUTTON_B,
-                    KeyEvent.KEYCODE_BACK
-                )
-            }
-        }
-        onDispose {
-            gamepadManager.setDialogKeyCallback(null)
-        }
-    }
-    
-    LaunchedEffect(focusedBackupIndex) {
-        if (focusedBackupIndex in backups.indices) {
-            listState.animateScrollToItem(focusedBackupIndex)
-        }
-    }
-    
-    Dialog(
+    var askedBackup by rememberSaveable { mutableStateOf<String?>(null) }
+    val controllerMode by LocalGamepad.current.controllerMode.collectAsState()
+
+    val height = dialogHeight(0.8f)
+    GamepadDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false
@@ -115,7 +60,7 @@ fun ManageBackupsDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.8f)
+                .height(height)
                 .clip(RoundedCornerShape(24.dp))
                 .background(
                     brush = Brush.verticalGradient(
@@ -134,7 +79,7 @@ fun ManageBackupsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(20.dp)
+                    .padding(horizontal = 20.dp, vertical = if (isShortScreen()) 10.dp else 20.dp)
             ) {
                 // Header
                 Row(
@@ -158,7 +103,7 @@ fun ManageBackupsDialog(
                     
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.focusProperties { canFocus = false }
+                        modifier = Modifier.focusRing(CircleShape, Color.White)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -168,7 +113,7 @@ fun ManageBackupsDialog(
                     }
                 }
                 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(if (isShortScreen()) 4.dp else 16.dp))
                 
                 // Content
                 if (backups.isEmpty()) {
@@ -211,23 +156,20 @@ fun ManageBackupsDialog(
                     )
                     
                     LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).startFocus(key = backups),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(backups) { backup ->
-                            val index = backups.indexOf(backup)
                             ManageBackupItem(
                                 backup = backup,
-                                isFocused = index == focusedBackupIndex,
-                                onDelete = { showDeleteConfirm = backup }
+                                onDelete = { askedBackup = backup.filePath }
                             )
                         }
                     }
                 }
                 
                 if (controllerMode) {
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(if (isShortScreen()) 8.dp else 16.dp))
                     // Premium controller navigation hints
                     Row(
                         modifier = Modifier
@@ -294,51 +236,47 @@ fun ManageBackupsDialog(
         }
         
         // Delete confirmation dialog
-        showDeleteConfirm?.let { backupToDelete ->
-            AlertDialog(
-                onDismissRequest = { showDeleteConfirm = null },
+        backups.find { it.filePath == askedBackup }?.let { backup ->
+            MessageDialog(
                 title = { Text("Delete Backup?") },
-                text = { 
-                    Text("Are you sure you want to delete this backup?\n\n${backupToDelete.fileName}\n\nThis action cannot be undone.")
+                confirmText = "Delete",
+                onConfirm = {
+                    askedBackup = null
+                    onDelete(backup)
                 },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            onDelete(backupToDelete)
-                            showDeleteConfirm = null
-                        },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = Color(0xFFf85149)
-                        )
-                    ) {
-                        Text("Delete")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConfirm = null }) {
-                        Text("Cancel")
-                    }
-                },
-                containerColor = Color(0xFF161b22),
-                titleContentColor = Color.White,
-                textContentColor = Color(0xFFc9d1d9)
-            )
+                onDismiss = { askedBackup = null },
+                dismissText = "Cancel",
+                colors = MessageColors(
+                    container = Color(0xFF161b22),
+                    title = Color.White,
+                    text = Color(0xFFc9d1d9),
+                    confirm = Color(0xFFf85149),
+                    dismiss = MaterialTheme.colorScheme.primary,
+                    ring = Color.White
+                )
+            ) {
+                Text("Are you sure you want to delete this backup?\n\n${backup.fileName}\n\nThis action cannot be undone.")
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ManageBackupItem(
     backup: BackupInfo,
-    isFocused: Boolean = false,
     onDelete: () -> Unit
 ) {
+    var isFocused by remember { mutableStateOf(false) }
+    val row = remember { BringIntoViewRequester() }
+    LaunchedEffect(isFocused) { if (isFocused) row.bringIntoView() }
     val borderColor = if (isFocused) Color(0xFFf85149) else Color(0xFF30363d)
     val backgroundColor = if (isFocused) Color(0xFF1f1515) else Color.Transparent
     
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(row)
             .clip(RoundedCornerShape(12.dp))
             .background(backgroundColor)
             .border(
@@ -346,7 +284,6 @@ private fun ManageBackupItem(
                 color = borderColor,
                 shape = RoundedCornerShape(12.dp)
             )
-            .focusProperties { canFocus = false }
             .padding(16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -381,7 +318,8 @@ private fun ManageBackupItem(
         
         IconButton(
             onClick = onDelete,
-            modifier = Modifier.focusProperties { canFocus = false }
+            // The whole row shows the focus
+            modifier = Modifier.onFocusChanged { isFocused = it.isFocused }
         ) {
             Icon(
                 imageVector = Icons.Default.Delete,

@@ -1,7 +1,9 @@
 package com.savestate.app.ui.tutorial
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -30,9 +32,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -48,6 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.savestate.app.ui.components.focusRing
+import com.savestate.app.ui.components.startFocus
+import com.savestate.app.ui.dialogs.MessageColors
+import com.savestate.app.ui.dialogs.MessageDialog
 import com.savestate.app.ui.theme.DarkSurfaceVariant
 import com.savestate.app.ui.theme.SaveStateRed
 import com.savestate.app.ui.theme.TextMuted
@@ -65,6 +75,7 @@ import com.savestate.app.ui.theme.TextSecondary
  *  - supplying the current screen + hasProfiles flag,
  *  - wiring the finish callback to persist completion.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun TutorialOverlay(
     currentScreen: TutorialScreen,
@@ -93,11 +104,16 @@ fun TutorialOverlay(
     if (shouldSkipStep) return
 
     val target = step.targetKey?.let { TutorialState.targets[it] }
-    var showSkipConfirm by remember { mutableStateOf(false) }
+    var showSkipConfirm by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler { showSkipConfirm = true }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            // The gamepad must not reach the screen behind
+            .focusProperties { exit = { FocusRequester.Cancel } }
+            .focusGroup()
             .pointerInput(step.id) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -203,10 +219,14 @@ fun TutorialOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val isLast = index == steps.size - 1
-                        TextButton(onClick = { showSkipConfirm = true }) {
+                        TextButton(
+                            onClick = { showSkipConfirm = true },
+                            modifier = Modifier.focusRing(CircleShape)
+                        ) {
                             Text(text = "Skip tour", color = TextMuted, fontSize = 13.sp)
                         }
                         Button(
+                            modifier = Modifier.startFocus(step.id).focusRing(RoundedCornerShape(8.dp)),
                             onClick = {
                                 step.onAdvance?.invoke(callbacks)
                                 if (isLast) {
@@ -231,30 +251,20 @@ fun TutorialOverlay(
     }
 
     if (showSkipConfirm) {
-        AlertDialog(
-            onDismissRequest = { showSkipConfirm = false },
-            title = {
-                Text(text = TutorialStrings.SKIP_DIALOG_TITLE, color = TextPrimary)
+        MessageDialog(
+            title = { Text(text = TutorialStrings.SKIP_DIALOG_TITLE) },
+            confirmText = TutorialStrings.SKIP_DIALOG_CONFIRM,
+            onConfirm = {
+                showSkipConfirm = false
+                callbacks.finish()
             },
-            text = {
-                Text(text = TutorialStrings.SKIP_DIALOG_BODY, color = TextSecondary)
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSkipConfirm = false
-                        callbacks.finish()
-                    }
-                ) {
-                    Text(text = TutorialStrings.SKIP_DIALOG_CONFIRM, color = SaveStateRed)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSkipConfirm = false }) {
-                    Text(text = TutorialStrings.SKIP_DIALOG_CANCEL, color = TextPrimary)
-                }
-            },
-            containerColor = DarkSurfaceVariant
-        )
+            onDismiss = { showSkipConfirm = false },
+            dismissText = TutorialStrings.SKIP_DIALOG_CANCEL,
+            colors = MessageColors(
+                DarkSurfaceVariant, TextPrimary, TextSecondary, SaveStateRed, TextPrimary, TextPrimary
+            )
+        ) {
+            Text(text = TutorialStrings.SKIP_DIALOG_BODY)
+        }
     }
 }

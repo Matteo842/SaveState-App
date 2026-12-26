@@ -4,12 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -17,6 +19,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.savestate.app.data.model.GameProfile
+import com.savestate.app.ui.components.fieldKeys
+import com.savestate.app.ui.components.focusRing
+import com.savestate.app.ui.components.isShortScreen
+import com.savestate.app.ui.components.startFocus
+import com.savestate.app.ui.dialogs.askBeforeLosingChanges
 import com.savestate.app.ui.theme.*
 
 /**
@@ -25,34 +32,37 @@ import com.savestate.app.ui.theme.*
  * editable — additional fields (icon, save path, per-profile overrides) will
  * be added here as features land.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditProfileScreen(
     profile: GameProfile,
-    onSave: (GameProfile) -> Unit,
-    onCancel: () -> Unit,
+    onSave: (name: String) -> Unit,
+    onClose: () -> Unit,
     appVersion: String,
     modifier: Modifier = Modifier
 ) {
-    var name by remember(profile.id) { mutableStateOf(profile.name) }
+    var name by rememberSaveable(profile.id) { mutableStateOf(profile.name) }
     val trimmedName = name.trim()
     val isDirty = trimmedName != profile.name
     val isValid = trimmedName.isNotEmpty()
     val canSave = isValid && isDirty
 
     val scrollState = rememberScrollState()
+    val goBack = askBeforeLosingChanges(hasChanges = isDirty, onClose = onClose)
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .safeDrawingPadding()
     ) {
-        EditProfileTopBar(
-            onBackClick = onCancel,
-            appVersion = appVersion
-        )
+        // On a handheld the keyboard leaves room for little more than the text field
+        if (!isShortScreen() || !WindowInsets.isImeVisible) {
+            EditProfileTopBar(
+                onBackClick = goBack,
+                appVersion = appVersion
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -70,7 +80,7 @@ fun EditProfileScreen(
                     onValueChange = { name = it },
                     singleLine = true,
                     isError = !isValid,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().startFocus().fieldKeys(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = TextPrimary,
                         unfocusedTextColor = TextPrimary,
@@ -111,8 +121,8 @@ fun EditProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(
-                    onClick = onCancel,
-                    modifier = Modifier.weight(1f),
+                    onClick = onClose,
+                    modifier = Modifier.weight(1f).focusRing(),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = TextPrimary
                     ),
@@ -128,10 +138,10 @@ fun EditProfileScreen(
 
                 Button(
                     onClick = {
-                        onSave(profile.copy(name = trimmedName))
+                        onSave(trimmedName)
                     },
                     enabled = canSave,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRing(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SaveStateRed,
                         contentColor = TextPrimary,
@@ -170,7 +180,7 @@ private fun EditProfileTopBar(
                 .padding(horizontal = 8.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBackClick) {
+            IconButton(onClick = onBackClick, modifier = Modifier.focusRing(CircleShape)) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",

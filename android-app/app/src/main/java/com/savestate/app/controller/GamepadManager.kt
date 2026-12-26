@@ -6,262 +6,67 @@ import android.os.Handler
 import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
-import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class GamepadAction {
-    BACKUP, RESTORE, MANAGE_BACKUPS, DELETE,
-    NEW_PROFILE, SETTINGS, NAV_UP, NAV_DOWN, PAGE_UP, PAGE_DOWN, NONE
-}
-
-class GamepadManager(private val context: Context) {
-    private var buttonMappings = mapOf<Int, GamepadAction>(
-        KeyEvent.KEYCODE_BUTTON_A to GamepadAction.BACKUP,
-        KeyEvent.KEYCODE_BUTTON_B to GamepadAction.DELETE,
-        KeyEvent.KEYCODE_BUTTON_X to GamepadAction.RESTORE,
-        KeyEvent.KEYCODE_BUTTON_Y to GamepadAction.MANAGE_BACKUPS,
-        KeyEvent.KEYCODE_BUTTON_START to GamepadAction.NEW_PROFILE,
-        KeyEvent.KEYCODE_BUTTON_SELECT to GamepadAction.SETTINGS,
-        KeyEvent.KEYCODE_BUTTON_L1 to GamepadAction.PAGE_UP,
-        KeyEvent.KEYCODE_BUTTON_R1 to GamepadAction.PAGE_DOWN
-    )
-
-    fun updateMappings(newMappings: Map<Int, GamepadAction>) {
-        buttonMappings = newMappings
-    }
+/**
+ * Knows whether the user is using a gamepad now, and gives its keys to [GamepadRouter].
+ * The keys arrive from each window: see [GamepadWindowCallback]. Call [close] at the end.
+ */
+class GamepadManager(context: Context, onAction: (GamepadAction) -> Unit) : InputManager.InputDeviceListener {
 
     private val _controllerMode = MutableStateFlow(false)
+
+    /** True from the first key of the gamepad until the next touch. */
     val controllerMode: StateFlow<Boolean> = _controllerMode.asStateFlow()
 
     private val _controllerConnected = MutableStateFlow(false)
     val controllerConnected: StateFlow<Boolean> = _controllerConnected.asStateFlow()
 
-    private val _focusedProfileIndex = MutableStateFlow(-1)
-    val focusedProfileIndex: StateFlow<Int> = _focusedProfileIndex.asStateFlow()
+    private val _focusMoves = MutableSharedFlow<FocusMove>(extraBufferCapacity = 1)
+    val focusMoves: SharedFlow<FocusMove> = _focusMoves.asSharedFlow()
 
-    private val _dialogOpen = MutableStateFlow(false)
-    var dialogOpen: Boolean
-        get() = _dialogOpen.value
-        set(value) {
-            _dialogOpen.value = value
-            if (value) {
-                stopRepeat()
-            }
-        }
+    /** True when a button of the main screen has the focus, and not the list. */
+    val controlsFocused = MutableStateFlow(false)
 
-    private var profileCount = 0
-    private var actionCallback: ((GamepadAction) -> Unit)? = null
-    private var dialogKeyCallback: ((KeyEvent) -> Boolean)? = null
-
-    fun setDialogKeyCallback(callback: ((KeyEvent) -> Boolean)?) {
-        dialogKeyCallback = callback
-    }
-
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private var repeatJob: Job? = null
-    private var activeRepeatKeyCode: Int? = null
-
+    private val router = GamepadRouter(onAction, onFocusMove = { _focusMoves.tryEmit(it) })
     private val inputManager = context.getSystemService(Context.INPUT_SERVICE) as InputManager
 
     init {
         updateControllerConnected()
-        inputManager.registerInputDeviceListener(object : InputManager.InputDeviceListener {
-            override fun onInputDeviceAdded(deviceId: Int) {
-                updateControllerConnected()
-            }
-            override fun onInputDeviceRemoved(deviceId: Int) {
-                updateControllerConnected()
-            }
-            override fun onInputDeviceChanged(deviceId: Int) {
-                updateControllerConnected()
-            }
-        }, Handler(Looper.getMainLooper()))
+        inputManager.registerInputDeviceListener(this, Handler(Looper.getMainLooper()))
     }
 
-    fun setProfileCount(count: Int) {
-        profileCount = count
-        if (count == 0) {
-            _focusedProfileIndex.value = -1
-        } else if (_focusedProfileIndex.value >= count) {
-            _focusedProfileIndex.value = count - 1
-        } else if (_focusedProfileIndex.value == -1 && _controllerMode.value) {
-            _focusedProfileIndex.value = 0
-        }
+    fun close() = inputManager.unregisterInputDeviceListener(this)
+
+    fun updateMappings(newMappings: Map<Int, GamepadAction>) {
+        router.mappings = newMappings
     }
 
-    fun setActionCallback(callback: (GamepadAction) -> Unit) {
-        actionCallback = callback
+    fun onTouch() {
+        _controllerMode.value = false
     }
 
-    fun onTouchEvent() {
-        if (_controllerMode.value) {
-            _controllerMode.value = false
-            stopRepeat()
-        }
+    fun onKeyEvent(event: KeyEvent, place: KeyPlace): KeyAnswer {
+        if (GamepadRouter.isGamepadKey(event.keyCode)) _controllerMode.value = true
+        return router.onKey(
+            event.keyCode, event.action == KeyEvent.ACTION_DOWN, event.repeatCount, event.eventTime, place
+        )
     }
 
-    fun onKeyEvent(keyEvent: KeyEvent): Boolean {
-        val isGamepad = isGamepadEvent(keyEvent)
-        if (isGamepad && !_controllerMode.value) {
-            _controllerMode.value = true
-            if (profileCount > 0 && _focusedProfileIndex.value == -1) {
-                _focusedProfileIndex.value = 0
-            }
-        }
-
-        if (!isGamepad) {
-            return false
-        }
-
-        if (dialogOpen) {
-            if (dialogKeyCallback?.invoke(keyEvent) == true) {
-                return true
-            }
-            // Let dialogs consume their own keys, but allow back/B to work for dismissal
-            if (keyEvent.keyCode == KeyEvent.KEYCODE_BACK || keyEvent.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
-                return false
-            }
-            return true
-        }
-
-        val keyCode = keyEvent.keyCode
-        val action = keyEvent.action
-
-        if (action == KeyEvent.ACTION_DOWN) {
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    startRepeat(keyCode, GamepadAction.NAV_UP)
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    startRepeat(keyCode, GamepadAction.NAV_DOWN)
-                    return true
-                }
-                else -> {
-                    val mappedAction = buttonMappings[keyCode]
-                    if (mappedAction != null && mappedAction != GamepadAction.NONE) {
-                        triggerAction(mappedAction)
-                        return true
-                    }
-                }
-            }
-        } else if (action == KeyEvent.ACTION_UP) {
-            if (keyCode == activeRepeatKeyCode) {
-                stopRepeat()
-                return true
-            }
-            if (keyCode in buttonMappings.keys || keyCode in listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)) {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    private fun isGamepadEvent(event: KeyEvent): Boolean {
-        val keyCode = event.keyCode
-        if (keyCode in listOf(
-                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B,
-                KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y,
-                KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
-                KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2,
-                KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
-                KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT,
-                KeyEvent.KEYCODE_BUTTON_MODE,
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-                KeyEvent.KEYCODE_DPAD_CENTER
-            )) return true
-
-        val source = event.source
-        return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD ||
-                (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-    }
+    override fun onInputDeviceAdded(deviceId: Int) = updateControllerConnected()
+    override fun onInputDeviceRemoved(deviceId: Int) = updateControllerConnected()
+    override fun onInputDeviceChanged(deviceId: Int) = updateControllerConnected()
 
     private fun updateControllerConnected() {
-        val deviceIds = InputDevice.getDeviceIds()
-        var connected = false
-        for (id in deviceIds) {
-            val device = InputDevice.getDevice(id) ?: continue
-            val sources = device.sources
-            val isGamepadDevice = (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                    (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
-            if (isGamepadDevice && !device.isVirtual) {
-                connected = true
-                break
-            }
-        }
-        _controllerConnected.value = connected
-    }
-
-    private fun startRepeat(keyCode: Int, action: GamepadAction) {
-        if (activeRepeatKeyCode == keyCode) return
-        stopRepeat()
-        activeRepeatKeyCode = keyCode
-        repeatJob = scope.launch {
-            triggerAction(action)
-            delay(450)
-            while (isActive) {
-                triggerAction(action)
-                delay(120)
-            }
-        }
-    }
-
-    private fun stopRepeat() {
-        repeatJob?.cancel()
-        repeatJob = null
-        activeRepeatKeyCode = null
-    }
-
-    private fun triggerAction(action: GamepadAction) {
-        when (action) {
-            GamepadAction.NAV_UP -> {
-                if (profileCount > 0) {
-                    val current = _focusedProfileIndex.value
-                    if (current <= 0) {
-                        _focusedProfileIndex.value = profileCount - 1
-                    } else {
-                        _focusedProfileIndex.value = current - 1
-                    }
-                }
-            }
-            GamepadAction.NAV_DOWN -> {
-                if (profileCount > 0) {
-                    val current = _focusedProfileIndex.value
-                    if (current == -1 || current >= profileCount - 1) {
-                        _focusedProfileIndex.value = 0
-                    } else {
-                        _focusedProfileIndex.value = current + 1
-                    }
-                }
-            }
-            GamepadAction.PAGE_UP -> {
-                if (profileCount > 0) {
-                    val current = _focusedProfileIndex.value
-                    if (current <= 0) {
-                        _focusedProfileIndex.value = profileCount - 1
-                    } else {
-                        _focusedProfileIndex.value = (current - 5).coerceAtLeast(0)
-                    }
-                }
-            }
-            GamepadAction.PAGE_DOWN -> {
-                if (profileCount > 0) {
-                    val current = _focusedProfileIndex.value
-                    if (current == -1 || current >= profileCount - 1) {
-                        _focusedProfileIndex.value = 0
-                    } else {
-                        _focusedProfileIndex.value = (current + 5).coerceAtMost(profileCount - 1)
-                    }
-                }
-            }
-            else -> {
-                actionCallback?.invoke(action)
-            }
+        _controllerConnected.value = InputDevice.getDeviceIds().any { id ->
+            val device = InputDevice.getDevice(id)
+            device != null && !device.isVirtual &&
+                (device.supportsSource(InputDevice.SOURCE_GAMEPAD) || device.supportsSource(InputDevice.SOURCE_JOYSTICK))
         }
     }
 }

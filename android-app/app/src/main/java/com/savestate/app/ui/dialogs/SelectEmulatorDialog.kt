@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,10 +28,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
+import com.savestate.app.data.access.AccessRules
 import com.savestate.app.data.model.EmulatorInfo
+import com.savestate.app.ui.components.GamepadDialog
+import com.savestate.app.ui.components.dialogHeight
+import com.savestate.app.ui.components.focusRing
+import com.savestate.app.ui.components.startFocus
 import com.savestate.app.ui.theme.*
 
 /**
@@ -40,11 +46,12 @@ import com.savestate.app.ui.theme.*
 fun SelectEmulatorDialog(
     installedEmulators: List<EmulatorInfo>,
     isLoading: Boolean = false,
-    isRootModeEnabled: Boolean = false,
+    isProtectedAccessEnabled: Boolean = false,
     onEmulatorSelected: (EmulatorInfo) -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(
+    val height = dialogHeight(0.7f)
+    GamepadDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false
@@ -53,7 +60,7 @@ fun SelectEmulatorDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.7f),
+                .height(height),
             shape = RoundedCornerShape(12.dp),
             color = DarkSurface,
             shadowElevation = 16.dp
@@ -98,17 +105,16 @@ fun SelectEmulatorDialog(
                     // Emulator list
                     LazyColumn(
                         modifier = Modifier
+                            .startFocus()
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(installedEmulators) { emulator ->
-                            // An emulator is disabled only when it strictly needs
-                            // root AND the user has not enabled root mode AND it
-                            // does not also support a manual SAF fallback.
-                            val isDisabled = emulator.requiresRoot &&
-                                !isRootModeEnabled &&
-                                !emulator.supportsManualPath
+                            // An emulator is disabled only when its saves are in a
+                            // protected folder AND the user has not turned protected
+                            // folders on.
+                            val isDisabled = emulator.needsProtectedAccess && !isProtectedAccessEnabled
                             EmulatorListItem(
                                 emulator = emulator,
                                 isDisabled = isDisabled,
@@ -154,7 +160,7 @@ private fun DialogHeader(
         
         IconButton(
             onClick = onClose,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(32.dp).focusRing(CircleShape)
         ) {
             Icon(
                 imageVector = Icons.Filled.Close,
@@ -220,8 +226,10 @@ private fun EmulatorListItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .focusRing(RoundedCornerShape(8.dp))
             .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = !isDisabled, onClick = onClick),
+            // The gamepad must reach also a disabled one, to scroll the list and read why
+            .then(if (isDisabled) Modifier.focusable() else Modifier.clickable(onClick = onClick)),
         shape = RoundedCornerShape(8.dp),
         color = if (isDisabled) DarkSurfaceVariant.copy(alpha = 0.6f) else DarkSurfaceVariant,
         border = androidx.compose.foundation.BorderStroke(
@@ -260,7 +268,7 @@ private fun EmulatorListItem(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (emulator.requiresRoot) {
+                    if (emulator.needsProtectedAccess) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = if (isDisabled) TextMuted.copy(alpha = 0.2f)
@@ -279,7 +287,8 @@ private fun EmulatorListItem(
                                            else SaveStateRed
                                 )
                                 Text(
-                                    text = "ROOT",
+                                    text = if (emulator.protectedFolders.all { AccessRules.needsRoot(it) }) "ROOT"
+                                           else "PROTECTED",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isDisabled) TextMuted
@@ -291,7 +300,7 @@ private fun EmulatorListItem(
                 }
                 
                 Text(
-                    text = if (isDisabled) "Enable Root Mode in Settings"
+                    text = if (isDisabled) "Turn on Protected Folders in Settings"
                            else emulator.emulatorType.displayName,
                     color = if (isDisabled) TextMuted.copy(alpha = 0.7f)
                             else TextSecondary,
@@ -300,9 +309,10 @@ private fun EmulatorListItem(
                     overflow = TextOverflow.Ellipsis
                 )
                 
-                if (!isDisabled && emulator.defaultSavePaths.isNotEmpty()) {
+                // Tells two installed versions of the same emulator apart
+                if (!isDisabled) {
                     Text(
-                        text = emulator.defaultSavePaths.first(),
+                        text = emulator.packageName,
                         color = TextMuted,
                         fontSize = 10.sp,
                         maxLines = 1,
@@ -342,7 +352,7 @@ private fun EmulatorIcon(
     ) {
         if (icon != null) {
             Image(
-                bitmap = icon.toBitmap(48, 48).asImageBitmap(),
+                bitmap = remember(icon) { icon.toBitmap(48, 48).asImageBitmap() },
                 contentDescription = displayName,
                 modifier = Modifier
                     .size(40.dp)

@@ -10,9 +10,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.savestate.app.R
+import com.savestate.app.data.access.AccessRules
 import com.savestate.app.data.model.GameProfile
 import com.savestate.app.ui.theme.*
 
@@ -28,7 +32,8 @@ fun ProfileDetailPanel(
     profile: GameProfile?,
     onEditProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
-    ultraCompact: Boolean = false
+    ultraCompact: Boolean = false,
+    editFocus: FocusRequester = remember { FocusRequester() }
 ) {
     val outerPad = if (ultraCompact) 12.dp else 16.dp
     val titleStyle =
@@ -190,7 +195,8 @@ fun ProfileDetailPanel(
                 if (profile.requiresRoot) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Uses root filesystem path",
+                        text = if (AccessRules.needsRoot(profile.savePath)) "Private folder: needs root"
+                               else "Protected folder: needs Shizuku, Shevery or root",
                         style = MaterialTheme.typography.labelSmall,
                         color = ButtonBlue
                     )
@@ -208,7 +214,7 @@ fun ProfileDetailPanel(
                 Spacer(modifier = Modifier.height(if (ultraCompact) 12.dp else 16.dp))
                 OutlinedButton(
                     onClick = { onEditProfile(profile.id) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(editFocus).focusRing(),
                     shape = RoundedCornerShape(4.dp),
                     contentPadding = PaddingValues(
                         vertical = if (ultraCompact) 6.dp else 10.dp,

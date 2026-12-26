@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -14,6 +15,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +26,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.savestate.app.controller.GamepadAction
+import com.savestate.app.controller.GamepadRouter
+import com.savestate.app.ui.components.GamepadMenu
+import com.savestate.app.ui.components.focusRing
+import com.savestate.app.ui.components.startFocus
+import com.savestate.app.ui.dialogs.askBeforeLosingChanges
 import com.savestate.app.ui.theme.*
 
 /**
@@ -34,23 +42,24 @@ fun ControllerSettingsScreen(
     initialMappings: Map<Int, GamepadAction>,
     controllerConnected: Boolean,
     onSave: (Map<Int, GamepadAction>) -> Unit,
-    onBackClick: () -> Unit,
+    onClose: () -> Unit,
     appVersion: String,
     modifier: Modifier = Modifier
 ) {
     // Current mapping state inside screen (starts with loaded mappings)
-    var currentMappings by remember { mutableStateOf(initialMappings) }
+    var currentMappings by rememberSaveable(stateSaver = MappingsSaver) { mutableStateOf(initialMappings) }
     val scrollState = rememberScrollState()
+    val goBack = askBeforeLosingChanges(hasChanges = currentMappings != initialMappings, onClose = onClose)
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .statusBarsPadding()
+            .safeDrawingPadding()
     ) {
         // Top bar with back button, screen title, and controller status on far right
         ControllerSettingsTopBar(
-            onBackClick = onBackClick,
+            onBackClick = goBack,
             controllerConnected = controllerConnected,
             appVersion = appVersion
         )
@@ -110,7 +119,7 @@ fun ControllerSettingsScreen(
                 }
 
                 Text(
-                    text = "D-pad / Left stick  →  Navigate profile list (always)",
+                    text = "D-pad / Left stick  →  Navigate profile list, left and right for the other buttons (always)",
                     color = TextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Normal,
@@ -130,6 +139,7 @@ fun ControllerSettingsScreen(
                 )
 
                 Column(
+                    modifier = Modifier.startFocus(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     mappingsList.forEach { item ->
@@ -158,17 +168,9 @@ fun ControllerSettingsScreen(
                     // Reset defaults (left aligned)
                     OutlinedButton(
                         onClick = {
-                            currentMappings = mapOf(
-                                KeyEvent.KEYCODE_BUTTON_A to GamepadAction.BACKUP,
-                                KeyEvent.KEYCODE_BUTTON_B to GamepadAction.DELETE,
-                                KeyEvent.KEYCODE_BUTTON_X to GamepadAction.RESTORE,
-                                KeyEvent.KEYCODE_BUTTON_Y to GamepadAction.MANAGE_BACKUPS,
-                                KeyEvent.KEYCODE_BUTTON_START to GamepadAction.NEW_PROFILE,
-                                KeyEvent.KEYCODE_BUTTON_SELECT to GamepadAction.SETTINGS,
-                                KeyEvent.KEYCODE_BUTTON_L1 to GamepadAction.PAGE_UP,
-                                KeyEvent.KEYCODE_BUTTON_R1 to GamepadAction.PAGE_DOWN
-                            )
+                            currentMappings = GamepadRouter.DEFAULT_MAPPINGS
                         },
+                        modifier = Modifier.focusRing(),
                         border = BorderStroke(1.dp, Color(0xFFD84315)), // custom dark orange border
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF7043)),
                         shape = RoundedCornerShape(4.dp),
@@ -182,7 +184,8 @@ fun ControllerSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         TextButton(
-                            onClick = onBackClick,
+                            onClick = onClose,
+                            modifier = Modifier.focusRing(),
                             colors = ButtonDefaults.textButtonColors(contentColor = TextPrimary),
                             shape = RoundedCornerShape(4.dp)
                         ) {
@@ -193,6 +196,7 @@ fun ControllerSettingsScreen(
                             onClick = {
                                 onSave(currentMappings)
                             },
+                            modifier = Modifier.focusRing(),
                             colors = ButtonDefaults.buttonColors(containerColor = ButtonBlue),
                             shape = RoundedCornerShape(4.dp),
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp)
@@ -226,7 +230,7 @@ private fun ControllerSettingsTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Back button
-            IconButton(onClick = onBackClick) {
+            IconButton(onClick = onBackClick, modifier = Modifier.focusRing(CircleShape)) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = "Back",
@@ -243,9 +247,9 @@ private fun ControllerSettingsTopBar(
                 modifier = Modifier.weight(1f)
             )
 
-            // Controller Settings label and status
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            // Label with the status under it: side by side they leave no room for the title on a phone
+            Column(
+                horizontalAlignment = Alignment.End,
                 modifier = Modifier.padding(end = 16.dp)
             ) {
                 Text(
@@ -254,21 +258,22 @@ private fun ControllerSettingsTopBar(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
-                Spacer(modifier = Modifier.width(16.dp))
                 // Connection status dot and text
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (controllerConnected) StatusSuccess else StatusError)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (controllerConnected) "Connected" else "Not connected",
-                    color = if (controllerConnected) StatusSuccess else StatusError,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (controllerConnected) StatusSuccess else StatusError)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (controllerConnected) "Connected" else "Not connected",
+                        color = if (controllerConnected) StatusSuccess else StatusError,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
     }
@@ -357,6 +362,7 @@ private fun ActionDropdown(
         Row(
             modifier = Modifier
                 .width(180.dp)
+                .focusRing()
                 .clip(RoundedCornerShape(4.dp))
                 .clickable { expanded = true }
                 .border(1.dp, TextMuted.copy(alpha = 0.4f), RoundedCornerShape(4.dp))
@@ -378,7 +384,7 @@ private fun ActionDropdown(
             )
         }
 
-        DropdownMenu(
+        GamepadMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier
@@ -398,6 +404,7 @@ private fun ActionDropdown(
             )
             eligibleActions.forEach { action ->
                 DropdownMenuItem(
+                    modifier = (if (action == currentAction) Modifier.startFocus() else Modifier).focusRing(),
                     text = {
                         Text(
                             text = getActionDisplayName(action),
@@ -420,9 +427,9 @@ private fun getActionDisplayName(action: GamepadAction): String {
         GamepadAction.BACKUP -> "Backup"
         GamepadAction.RESTORE -> "Restore"
         GamepadAction.MANAGE_BACKUPS -> "Manage Backups"
-        GamepadAction.DELETE -> "Back / Close panel"
-        GamepadAction.NEW_PROFILE -> "Open context menu"
-        GamepadAction.SETTINGS -> "Delete profile"
+        GamepadAction.DELETE -> "Delete profile"
+        GamepadAction.NEW_PROFILE -> "New profile"
+        GamepadAction.SETTINGS -> "Settings"
         GamepadAction.PAGE_UP -> "Page up"
         GamepadAction.PAGE_DOWN -> "Page down"
         GamepadAction.NONE -> "None"
@@ -430,6 +437,11 @@ private fun getActionDisplayName(action: GamepadAction): String {
         GamepadAction.NAV_DOWN -> "Navigate down"
     }
 }
+
+private val MappingsSaver = Saver<Map<Int, GamepadAction>, HashMap<Int, String>>(
+    save = { mappings -> mappings.mapValuesTo(HashMap()) { it.value.name } },
+    restore = { names -> names.mapValues { GamepadAction.valueOf(it.value) } }
+)
 
 private data class MappingItemInfo(
     val name: String,

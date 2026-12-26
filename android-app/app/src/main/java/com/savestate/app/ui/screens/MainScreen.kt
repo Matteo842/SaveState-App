@@ -12,9 +12,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.savestate.app.controller.FocusMove
 import com.savestate.app.data.model.GameProfile
 import com.savestate.app.ui.components.*
 import com.savestate.app.ui.theme.*
@@ -26,11 +31,16 @@ import com.savestate.app.ui.theme.*
  * - Profiles section with scrollable list
  * - Actions section (Backup, Restore, Manage Backups)
  * - General section (New Profile, Settings)
+ *
+ * With the gamepad, up and down select a profile. Left and right go from the list to the
+ * buttons around it, and B comes back.
+ *
+ * @param profiles in the order to show
  */
 @Composable
 fun MainScreen(
     profiles: List<GameProfile>,
-    selectedProfileId: String?,
+    selectedProfile: GameProfile?,
     onProfileSelect: (String) -> Unit,
     onFavoriteToggle: (String) -> Unit,
     onDeleteProfile: (String) -> Unit,
@@ -45,20 +55,45 @@ fun MainScreen(
     isDarkTheme: Boolean = true,
     appVersion: String,
     modifier: Modifier = Modifier,
-    controllerMode: Boolean = false,
-    focusedProfileIndex: Int = -1,
-    controllerConnected: Boolean = false
+    /** Shown instead of "No profiles yet" while the profiles cannot be read */
+    emptyMessage: String? = null
 ) {
 
     val isLandscape =
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val gamepad = LocalGamepad.current
+    val controllerMode by gamepad.controllerMode.collectAsState()
+    val controlsFocused by gamepad.controlsFocused.collectAsState()
+    val starFocus = remember { FocusRequester() }
+    val editFocus = remember { FocusRequester() }
+    val newProfileFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val inputMode = LocalInputModeManager.current
+
+    LaunchedEffect(gamepad) {
+        gamepad.focusMoves.collect { move ->
+            val target = when (move) {
+                FocusMove.TO_LIST -> {
+                    focusManager.clearFocus()
+                    return@collect
+                }
+                FocusMove.LEFT_OF_LIST -> starFocus
+                FocusMove.RIGHT_OF_LIST -> editFocus
+            }
+            // Without a selected profile those two buttons are not there.
+            if (!inputMode.takeFocus(target)) inputMode.takeFocus(newProfileFocus)
+        }
+    }
+    DisposableEffect(gamepad) {
+        onDispose { gamepad.controlsFocused.value = false }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding()
+            .onFocusChanged { gamepad.controlsFocused.value = it.hasFocus }
+            .safeDrawingPadding()
     ) {
         // Top app bar - matching desktop title bar
         SaveStateTopBar(
@@ -80,7 +115,6 @@ fun MainScreen(
                     .padding(contentPadding)
             ) {
                 val railExtraDense = maxHeight < 292.dp
-                val selectedProfile = profiles.find { it.id == selectedProfileId }
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -88,7 +122,7 @@ fun MainScreen(
                 ) {
                     ProfilesSection(
                         profiles = profiles,
-                        selectedProfileId = selectedProfileId,
+                        selectedProfile = selectedProfile,
                         onProfileSelect = onProfileSelect,
                         onFavoriteToggle = onFavoriteToggle,
                         onDeleteProfile = onDeleteProfile,
@@ -97,8 +131,10 @@ fun MainScreen(
                         showSectionTitle = false,
                         showBackupFooter = false,
                         compactTable = true,
-                        focusedProfileIndex = focusedProfileIndex,
                         controllerMode = controllerMode,
+                        controlsFocused = controlsFocused,
+                        starFocus = starFocus,
+                        emptyMessage = emptyMessage,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -106,6 +142,7 @@ fun MainScreen(
                     ProfileDetailPanel(
                         profile = selectedProfile,
                         onEditProfile = onEditProfile,
+                        editFocus = editFocus,
                         modifier = Modifier
                             .weight(1.05f)
                             .fillMaxHeight(),
@@ -117,9 +154,10 @@ fun MainScreen(
                         onManageBackupsClick = onManageBackupsClick,
                         onNewProfileClick = onNewProfileClick,
                         onSettingsClick = onSettingsClick,
-                        hasProfileSelected = selectedProfileId != null,
+                        hasProfileSelected = selectedProfile != null,
                         extraDense = railExtraDense,
                         controllerMode = controllerMode,
+                        newProfileFocus = newProfileFocus,
                         modifier = Modifier.fillMaxHeight()
                     )
                 }
@@ -132,13 +170,16 @@ fun MainScreen(
             ) {
                 ProfilesSection(
                     profiles = profiles,
-                    selectedProfileId = selectedProfileId,
+                    selectedProfile = selectedProfile,
                     onProfileSelect = onProfileSelect,
                     onFavoriteToggle = onFavoriteToggle,
                     onDeleteProfile = onDeleteProfile,
                     onEditProfile = onEditProfile,
-                    focusedProfileIndex = focusedProfileIndex,
                     controllerMode = controllerMode,
+                    controlsFocused = controlsFocused,
+                    starFocus = starFocus,
+                    editFocus = editFocus,
+                    emptyMessage = emptyMessage,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -148,7 +189,7 @@ fun MainScreen(
                     onBackupClick = onBackupClick,
                     onRestoreClick = onRestoreClick,
                     onManageBackupsClick = onManageBackupsClick,
-                    hasProfileSelected = selectedProfileId != null,
+                    hasProfileSelected = selectedProfile != null,
                     controllerMode = controllerMode
                 )
 
@@ -157,7 +198,8 @@ fun MainScreen(
                 GeneralSection(
                     onNewProfileClick = onNewProfileClick,
                     onSettingsClick = onSettingsClick,
-                    controllerMode = controllerMode
+                    controllerMode = controllerMode,
+                    newProfileFocus = newProfileFocus
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -174,7 +216,7 @@ fun MainScreen(
 @Composable
 fun ProfilesSection(
     profiles: List<GameProfile>,
-    selectedProfileId: String?,
+    selectedProfile: GameProfile?,
     onProfileSelect: (String) -> Unit,
     onFavoriteToggle: (String) -> Unit,
     onDeleteProfile: (String) -> Unit,
@@ -187,20 +229,19 @@ fun ProfilesSection(
     showBackupFooter: Boolean = true,
     /** Tighter table header / rows (landscape list) */
     compactTable: Boolean = false,
-    focusedProfileIndex: Int = -1,
-    controllerMode: Boolean = false
+    controllerMode: Boolean = false,
+    /** The gamepad is on one of the buttons, and not on the list */
+    controlsFocused: Boolean = false,
+    starFocus: FocusRequester = remember { FocusRequester() },
+    /** Null in landscape: the button to edit is in the detail panel */
+    editFocus: FocusRequester? = null,
+    emptyMessage: String? = null
 ) {
-    // Favorites first; stable sort keeps prior order within favorites / non-favorites
-    val displayProfiles = remember(profiles) {
-        profiles.sortedWith(compareByDescending<GameProfile> { it.isFavorite })
-    }
-
     val listState = rememberLazyListState()
 
-    LaunchedEffect(focusedProfileIndex) {
-        if (focusedProfileIndex in 0 until displayProfiles.size) {
-            listState.animateScrollToItem(focusedProfileIndex)
-        }
+    LaunchedEffect(selectedProfile?.id, controllerMode) {
+        val index = profiles.indexOfFirst { it.id == selectedProfile?.id }
+        if (controllerMode && index != -1) listState.animateScrollToItem(index)
     }
 
     Column(modifier = modifier.fillMaxWidth().fillMaxHeight()) {
@@ -229,7 +270,7 @@ fun ProfilesSection(
                 )
                 
                 // Profiles list
-                if (displayProfiles.isEmpty()) {
+                if (profiles.isEmpty()) {
                     // Empty state
                     Box(
                         modifier = Modifier
@@ -239,7 +280,7 @@ fun ProfilesSection(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No profiles yet.\nTap \"New Profile...\" to add your first game.",
+                            text = emptyMessage ?: "No profiles yet.\nTap \"New Profile...\" to add your first game.",
                             color = TextMuted,
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -252,10 +293,10 @@ fun ProfilesSection(
                             .fillMaxWidth()
                             .weight(1f)
                     ) {
-                        itemsIndexed(displayProfiles) { index, profile ->
+                        itemsIndexed(profiles) { index, profile ->
                             ProfileCard(
                                 profile = profile,
-                                isSelected = profile.id == selectedProfileId,
+                                isSelected = profile.id == selectedProfile?.id,
                                 isAlternateRow = index % 2 == 1,
                                 onProfileClick = { onProfileSelect(profile.id) },
                                 onFavoriteClick = { onFavoriteToggle(profile.id) },
@@ -263,8 +304,11 @@ fun ProfilesSection(
                                 onEditClick = { onEditProfile(profile.id) },
                                 isFirst = index == 0,
                                 compact = compactTable,
-                                isFocusedByController = index == focusedProfileIndex && controllerMode,
-                                controllerMode = controllerMode
+                                isFocusedByController = profile.id == selectedProfile?.id &&
+                                    controllerMode && !controlsFocused,
+                                controllerMode = controllerMode,
+                                starFocus = starFocus,
+                                editFocus = editFocus
                             )
                         }
                     }
@@ -277,8 +321,6 @@ fun ProfilesSection(
                         color = DarkSurface,
                         thickness = 1.dp
                     )
-
-                    val selectedProfile = profiles.find { it.id == selectedProfileId }
 
                     Row(
                         modifier = Modifier

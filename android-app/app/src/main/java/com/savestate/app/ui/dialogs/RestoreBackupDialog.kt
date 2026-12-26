@@ -1,13 +1,11 @@
 package com.savestate.app.ui.dialogs
 
-import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -18,94 +16,43 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.savestate.app.controller.GamepadManager
 import com.savestate.app.data.BackupInfo
+import com.savestate.app.ui.components.GamepadDialog
+import com.savestate.app.ui.components.LocalGamepad
+import com.savestate.app.ui.components.dialogHeight
+import com.savestate.app.ui.components.focusRing
+import com.savestate.app.ui.components.isShortScreen
+import com.savestate.app.ui.components.startFocus
 
 /**
- * Dialog for selecting a backup to restore from.
+ * Dialog for selecting a backup to restore from. A touch selects a backup and the button
+ * restores it. With the gamepad the backup that has the focus is the selected one, and A
+ * restores it.
+ *
+ * @param isCovered another dialog is above this one
  */
 @Composable
 fun RestoreBackupDialog(
     profileName: String,
     backups: List<BackupInfo>,
     isRestoring: Boolean,
-    gamepadManager: GamepadManager,
+    isCovered: Boolean,
     onRestore: (BackupInfo) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedBackup by remember { mutableStateOf(if (backups.isNotEmpty()) backups.first() else null) }
-    
-    val listState = rememberLazyListState()
-    val controllerMode by gamepadManager.controllerMode.collectAsState()
-    
-    DisposableEffect(gamepadManager, backups, isRestoring) {
-        gamepadManager.setDialogKeyCallback { keyEvent ->
-            if (keyEvent.action == KeyEvent.ACTION_DOWN) {
-                when (keyEvent.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (backups.isNotEmpty()) {
-                            val currentIndex = backups.indexOf(selectedBackup)
-                            val nextIndex = (currentIndex + 1).coerceAtMost(backups.size - 1)
-                            selectedBackup = backups[nextIndex]
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (backups.isNotEmpty()) {
-                            val currentIndex = backups.indexOf(selectedBackup)
-                            val prevIndex = if (currentIndex == -1) 0 else (currentIndex - 1).coerceAtLeast(0)
-                            selectedBackup = backups[prevIndex]
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_BUTTON_A -> {
-                        if (selectedBackup != null && !isRestoring) {
-                            onRestore(selectedBackup!!)
-                        }
-                        true
-                    }
-                    KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
-                        if (!isRestoring) {
-                            onDismiss()
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            } else {
-                keyEvent.keyCode in listOf(
-                    KeyEvent.KEYCODE_DPAD_DOWN,
-                    KeyEvent.KEYCODE_DPAD_UP,
-                    KeyEvent.KEYCODE_BUTTON_A,
-                    KeyEvent.KEYCODE_BUTTON_B,
-                    KeyEvent.KEYCODE_BACK
-                )
-            }
-        }
-        onDispose {
-            gamepadManager.setDialogKeyCallback(null)
-        }
-    }
-    
-    LaunchedEffect(selectedBackup) {
-        selectedBackup?.let { backup ->
-            val index = backups.indexOf(backup)
-            if (index != -1) {
-                listState.animateScrollToItem(index)
-            }
-        }
-    }
-    
-    Dialog(
+    var selectedBackup by remember(backups) { mutableStateOf(backups.firstOrNull()) }
+    val controllerMode by LocalGamepad.current.controllerMode.collectAsState()
+
+    val height = dialogHeight(0.8f)
+    GamepadDialog(
         onDismissRequest = { if (!isRestoring) onDismiss() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -116,7 +63,7 @@ fun RestoreBackupDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.8f)
+                .height(height)
                 .clip(RoundedCornerShape(24.dp))
                 .background(
                     brush = Brush.verticalGradient(
@@ -135,7 +82,7 @@ fun RestoreBackupDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(20.dp)
+                    .padding(horizontal = 20.dp, vertical = if (isShortScreen()) 10.dp else 20.dp)
             ) {
                 // Header
                 Row(
@@ -160,7 +107,7 @@ fun RestoreBackupDialog(
                     IconButton(
                         onClick = onDismiss,
                         enabled = !isRestoring,
-                        modifier = Modifier.focusProperties { canFocus = false }
+                        modifier = Modifier.focusRing(CircleShape, Color.White)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -170,7 +117,7 @@ fun RestoreBackupDialog(
                     }
                 }
                 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(if (isShortScreen()) 4.dp else 16.dp))
                 
                 // Content
                 if (backups.isEmpty()) {
@@ -213,21 +160,24 @@ fun RestoreBackupDialog(
                     )
                     
                     LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).startFocus(key = isRestoring || isCovered),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(backups) { backup ->
                             BackupItem(
                                 backup = backup,
                                 isSelected = selectedBackup == backup,
-                                isEnabled = !isRestoring,
-                                onSelect = { selectedBackup = backup }
+                                isEnabled = !isRestoring && !isCovered,
+                                onClick = {
+                                    selectedBackup = backup
+                                    if (controllerMode) onRestore(backup)
+                                },
+                                onFocus = { selectedBackup = backup }
                             )
                         }
                     }
                     
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(if (isShortScreen()) 8.dp else 16.dp))
                     
                     if (controllerMode) {
                         // Premium controller navigation hints
@@ -301,7 +251,7 @@ fun RestoreBackupDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
-                                .focusProperties { canFocus = false },
+                                .focusRing(RoundedCornerShape(12.dp), Color.White),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF238636),
@@ -341,7 +291,8 @@ private fun BackupItem(
     backup: BackupInfo,
     isSelected: Boolean,
     isEnabled: Boolean,
-    onSelect: () -> Unit
+    onClick: () -> Unit,
+    onFocus: () -> Unit
 ) {
     val borderColor = if (isSelected) Color(0xFF238636) else Color(0xFF30363d)
     val backgroundColor = if (isSelected) Color(0xFF0d1117) else Color.Transparent
@@ -349,6 +300,8 @@ private fun BackupItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .onFocusChanged { if (it.isFocused) onFocus() }
+            .focusRing(RoundedCornerShape(12.dp), Color.White)
             .clip(RoundedCornerShape(12.dp))
             .background(backgroundColor)
             .border(
@@ -356,8 +309,7 @@ private fun BackupItem(
                 color = borderColor,
                 shape = RoundedCornerShape(12.dp)
             )
-            .clickable(enabled = isEnabled) { onSelect() }
-            .focusProperties { canFocus = false }
+            .clickable(enabled = isEnabled, onClick = onClick)
             .padding(16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically

@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -23,6 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -59,7 +63,10 @@ fun ProfileCard(
     /** Tighter row for landscape list */
     compact: Boolean = false,
     isFocusedByController: Boolean = false,
-    controllerMode: Boolean = false
+    controllerMode: Boolean = false,
+    /** For the gamepad: they reach the star and the edit button of the selected row */
+    starFocus: FocusRequester? = null,
+    editFocus: FocusRequester? = null
 ) {
     val backgroundColor = when {
         isSelected -> DarkTableRowSelected
@@ -79,6 +86,9 @@ fun ProfileCard(
         Modifier
     }
 
+    // The gamepad selects a row with up and down, and reaches only the buttons of the selected one
+    val buttonFocus = Modifier.focusProperties { if (controllerMode && !isSelected) canFocus = false }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -86,6 +96,7 @@ fun ProfileCard(
             .background(backgroundColor)
             .then(borderModifier)
             .then(if (isFirst) Modifier.tutorialTarget("first_profile_row") else Modifier)
+            .focusProperties { if (controllerMode) canFocus = false }
             .combinedClickable(
                 onClick = { onProfileClick() },
                 onLongClick = {
@@ -109,6 +120,9 @@ fun ProfileCard(
             onClick = onFavoriteClick,
             modifier = Modifier
                 .size(starBtn)
+                .then(if (isSelected && starFocus != null) Modifier.focusRequester(starFocus) else Modifier)
+                .then(buttonFocus)
+                .focusRing(CircleShape)
                 .then(if (isFirst) Modifier.tutorialTarget("favorite_btn") else Modifier)
         ) {
             Icon(
@@ -155,12 +169,13 @@ fun ProfileCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // Profile name: only game name (without emulator prefix)
+            // Profile name: only game name (without emulator prefix). Two lines, because two saves of
+            // the same game differ only at the end of the name
             Text(
                 text = profile.name,
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -173,13 +188,30 @@ fun ProfileCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(end = 4.dp)
                 ) {
+                    // By touch it is in the menu of a long press, that the gamepad does not have
+                    if (controllerMode && editFocus != null) {
+                        IconButton(
+                            onClick = onEditClick,
+                            modifier = Modifier
+                                .size(starBtn)
+                                .focusRequester(editFocus)
+                                .focusRing(CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Edit,
+                                contentDescription = "Edit profile",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     if (controllerMode) {
                         GamepadBadge(label = "B")
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     IconButton(
                         onClick = onDeleteClick,
-                        modifier = Modifier.size(starBtn)
+                        modifier = Modifier.size(starBtn).focusRing(CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Delete,
@@ -194,11 +226,12 @@ fun ProfileCard(
             }
 
 
-            DropdownMenu(
+            GamepadMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false }
             ) {
                 DropdownMenuItem(
+                    modifier = Modifier.startFocus().focusRing(),
                     text = {
                         Text(
                             text = "Edit Profile",

@@ -2,14 +2,12 @@ package com.savestate.app.ui.screens
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,6 +27,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.savestate.app.data.BackupDirectoryInfo
+import com.savestate.app.data.access.ServiceState
+import com.savestate.app.data.access.ServiceStatus
+import com.savestate.app.ui.components.focusRing
+import com.savestate.app.ui.components.startFocus
 import com.savestate.app.ui.theme.*
 import com.savestate.app.ui.tutorial.tutorialTarget
 
@@ -41,16 +43,16 @@ import com.savestate.app.ui.tutorial.tutorialTarget
 fun SettingsScreen(
     currentBackupPath: String,
     backupInfo: BackupDirectoryInfo?,
-    isMigrating: Boolean,
-    migrationProgress: Pair<Int, Int>?, // (current, total)
     maxBackupsPerProfile: Int,
     onMaxBackupsChange: (Int) -> Unit,
     maxSourceSizeMB: Int,
     onMaxSourceSizeChange: (Int) -> Unit,
     compressionLevel: Int,
     onCompressionLevelChange: (Int) -> Unit,
-    isRootModeEnabled: Boolean = false,
-    onRootModeChange: (Boolean) -> Unit = {},
+    isProtectedAccessEnabled: Boolean = false,
+    accessServiceStatus: ServiceStatus? = null,
+    onProtectedAccessChange: (Boolean) -> Unit = {},
+    onOpenAccessApp: () -> Unit = {},
     onBackClick: () -> Unit,
     onBrowseBackupPath: () -> Unit,
     onResetToDefault: () -> Unit,
@@ -64,7 +66,7 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .statusBarsPadding()
+            .safeDrawingPadding()
     ) {
         // Top bar with back button
         SettingsTopBar(
@@ -131,55 +133,6 @@ fun SettingsScreen(
                     }
                 }
                 
-                // Migration progress
-                AnimatedVisibility(
-                    visible = isMigrating,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp)
-                    ) {
-                        val progress = migrationProgress
-                        if (progress != null && progress.second > 0) {
-                            Text(
-                                text = "Migrating files... ${progress.first}/${progress.second}",
-                                color = SaveStateRed,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                progress = { progress.first.toFloat() / progress.second.toFloat() },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp)),
-                                color = SaveStateRed,
-                                trackColor = DarkSurface
-                            )
-                        } else {
-                            Text(
-                                text = "Preparing migration...",
-                                color = SaveStateRed,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp)),
-                                color = SaveStateRed,
-                                trackColor = DarkSurface
-                            )
-                        }
-                    }
-                }
-                
                 Spacer(modifier = Modifier.height(16.dp))
                 
                 // Browse and Reset buttons row
@@ -189,8 +142,7 @@ fun SettingsScreen(
                 ) {
                     Button(
                         onClick = onBrowseBackupPath,
-                        enabled = !isMigrating,
-                        modifier = Modifier.tutorialTarget("browse_btn"),
+                        modifier = Modifier.startFocus().focusRing().tutorialTarget("browse_btn"),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = DarkSurface,
                             contentColor = TextPrimary,
@@ -211,15 +163,14 @@ fun SettingsScreen(
                     
                     OutlinedButton(
                         onClick = onResetToDefault,
-                        enabled = !isMigrating,
+                        modifier = Modifier.focusRing(),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = TextSecondary,
                             disabledContentColor = TextMuted
                         ),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            if (isMigrating) TextMuted.copy(alpha = 0.3f) 
-                            else SaveStateRed.copy(alpha = 0.5f)
+                            SaveStateRed.copy(alpha = 0.5f)
                         ),
                         shape = RoundedCornerShape(4.dp)
                     ) {
@@ -236,8 +187,8 @@ fun SettingsScreen(
             
             Spacer(modifier = Modifier.height(24.dp))
             
-            // Root Mode section
-            SettingsSection(title = "Root Mode") {
+            // Protected folders section (Shizuku, Shevery or root)
+            SettingsSection(title = "Protected Folders") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -247,14 +198,14 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isRootModeEnabled) "Enabled" else "Disabled",
+                            text = if (isProtectedAccessEnabled) "Enabled" else "Disabled",
                             color = TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Access saves in protected Android/data folders (Dolphin, DuckStation). Requires a rooted device.",
+                            text = "Access saves in protected Android/data folders (Dolphin, DuckStation, PPSSPP). Needs Shizuku or Shevery, or a rooted device.",
                             color = TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 16.sp
@@ -262,8 +213,9 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Switch(
-                        checked = isRootModeEnabled,
-                        onCheckedChange = { onRootModeChange(it) },
+                        checked = isProtectedAccessEnabled,
+                        onCheckedChange = { onProtectedAccessChange(it) },
+                        modifier = Modifier.focusRing(CircleShape),
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = SaveStateRed,
                             checkedTrackColor = SaveStateRed.copy(alpha = 0.4f),
@@ -271,6 +223,10 @@ fun SettingsScreen(
                             uncheckedTrackColor = DarkSurface
                         )
                     )
+                }
+                if (accessServiceStatus != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    AccessServiceInfo(accessServiceStatus, onOpenAccessApp)
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
@@ -307,7 +263,7 @@ fun SettingsScreen(
                             ),
                             shape = RoundedCornerShape(4.dp),
                             contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(40.dp).focusRing()
                         ) {
                             Text("−", fontSize = 18.sp)
                         }
@@ -326,7 +282,7 @@ fun SettingsScreen(
                             ),
                             shape = RoundedCornerShape(4.dp),
                             contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(40.dp).focusRing()
                         ) {
                             Text("+", fontSize = 18.sp)
                         }
@@ -373,7 +329,7 @@ fun SettingsScreen(
                             ),
                             shape = RoundedCornerShape(4.dp),
                             contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(40.dp).focusRing()
                         ) {
                             Text("−", fontSize = 18.sp)
                         }
@@ -400,7 +356,7 @@ fun SettingsScreen(
                             ),
                             shape = RoundedCornerShape(4.dp),
                             contentPadding = PaddingValues(0.dp),
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(40.dp).focusRing()
                         ) {
                             Text("+", fontSize = 18.sp)
                         }
@@ -424,6 +380,7 @@ fun SettingsScreen(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRing()
                                 .clip(RoundedCornerShape(4.dp))
                                 .clickable { onCompressionLevelChange(level) },
                             color = if (isSelected) SaveStateRed.copy(alpha = 0.15f)
@@ -493,7 +450,7 @@ fun SettingsScreen(
                             // No browser/Discord app available; silently ignore.
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRing(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = DiscordBlurple,
                         contentColor = Color.White
@@ -553,7 +510,7 @@ private fun SettingsTopBar(
             // Back button
             IconButton(
                 onClick = onBackClick,
-                modifier = Modifier.tutorialTarget("settings_back")
+                modifier = Modifier.focusRing(CircleShape).tutorialTarget("settings_back")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -666,6 +623,43 @@ private fun FutureSectionPlaceholder(title: String) {
                     modifier = Modifier.padding(start = 16.dp)
                 )
             }
+        }
+    }
+}
+
+/**
+ * State of the installed Shizuku-type app, and what to do when it cannot be used.
+ */
+@Composable
+private fun AccessServiceInfo(status: ServiceStatus, onOpenApp: () -> Unit) {
+    val name = status.name
+    val text = when (status.state) {
+        ServiceState.READY -> "$name is running and allowed" + if (status.isRoot) " (as root)." else "."
+        ServiceState.NOT_ALLOWED -> "$name is running. Turn this on and accept its request."
+        ServiceState.NOT_RUNNING ->
+            "$name is installed but not running. Open it and start its service. " +
+                "It normally has to be started again after each restart of the phone. " +
+                "A rooted device does not need it."
+        ServiceState.TOO_OLD -> "This version of $name is too old. Update it."
+        ServiceState.NOT_INSTALLED ->
+            "Shizuku or Shevery not found. Without root, install one of them and start its service."
+    }
+    Text(
+        text = text,
+        color = if (status.state == ServiceState.READY) TextSecondary else SaveStateRed,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    )
+    if (status.state == ServiceState.NOT_RUNNING || status.state == ServiceState.TOO_OLD) {
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onOpenApp,
+            modifier = Modifier.focusRing(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
+            border = androidx.compose.foundation.BorderStroke(1.dp, SaveStateRed.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(4.dp)
+        ) {
+            Text("Open $name")
         }
     }
 }

@@ -2,6 +2,7 @@ package com.savestate.app.ui.dialogs
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,10 +28,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.savestate.app.data.model.DetectedGame
 import com.savestate.app.data.model.EmulatorInfo
+import com.savestate.app.ui.components.GamepadDialog
+import com.savestate.app.ui.components.dialogHeight
+import com.savestate.app.ui.components.focusRing
+import com.savestate.app.ui.components.isShortScreen
+import com.savestate.app.ui.components.startFocus
+import com.savestate.app.ui.main.GameScan
 import com.savestate.app.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -42,14 +48,15 @@ import java.util.*
 @Composable
 fun SelectGameDialog(
     emulator: EmulatorInfo,
-    detectedGames: List<DetectedGame>,
-    isLoading: Boolean = false,
-    isRootMode: Boolean = false,
+    scan: GameScan,
+    onScanProtected: (() -> Unit)? = null,
     onGameSelected: (DetectedGame) -> Unit,
     onBrowseFolder: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    Dialog(
+    val detectedGames = scan.games
+    val height = dialogHeight(0.75f)
+    GamepadDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false
@@ -58,7 +65,7 @@ fun SelectGameDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.75f),
+                .height(height),
             shape = RoundedCornerShape(12.dp),
             color = DarkSurface,
             shadowElevation = 16.dp
@@ -68,17 +75,17 @@ fun SelectGameDialog(
             ) {
                 // Header
                 GameDialogHeader(
-                    emulatorName = emulator.emulatorType.displayName,
+                    emulatorName = emulator.displayName,
                     onClose = onDismiss
                 )
                 
-                // Content
-                if (isLoading) {
+                // Content: it takes the space that the header and the buttons leave
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (scan.isRunning) {
                     // Loading state
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .weight(1f)
                             .padding(32.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -91,7 +98,7 @@ fun SelectGameDialog(
                                 modifier = Modifier.size(48.dp)
                             )
                             Text(
-                                text = if (isRootMode) "Scanning with root access..."
+                                text = if (scan.isProtected) "Scanning protected folders..."
                                        else "Scanning folder...",
                                 color = TextSecondary,
                                 style = MaterialTheme.typography.bodyMedium
@@ -99,25 +106,28 @@ fun SelectGameDialog(
                         }
                     }
                 } else if (detectedGames.isEmpty()) {
-                    if (isRootMode) {
-                        // Root mode empty: scan found nothing — offer manual
-                        // SAF fallback if the emulator supports a custom save
-                        // path (e.g. Eden's custom save-data location).
-                        RootEmptyState(
-                            emulatorName = emulator.emulatorType.displayName,
-                            supportsManualPath = emulator.supportsManualPath,
+                    if (scan.isProtected) {
+                        // Protected scan without games: it failed or found nothing.
+                        // Offer the manual SAF fallback: many emulators let the user
+                        // choose another folder.
+                        ProtectedEmptyState(
+                            emulatorName = emulator.displayName,
+                            problem = scan.problem,
+                            onRetryScan = { onScanProtected?.invoke() },
                             onBrowseFolder = onBrowseFolder
                         )
                     } else {
                         // Normal mode: ask user to select folder
                         SelectFolderPrompt(
-                            emulatorName = emulator.emulatorType.displayName,
+                            emulator = emulator,
+                            problem = scan.problem,
+                            onScanProtected = onScanProtected,
                             onBrowseFolder = onBrowseFolder
                         )
                     }
                 } else {
                     // Games list with subtitle
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column {
                         Text(
                             text = "Found ${detectedGames.size} game(s). Select one to add:",
                             color = TextSecondary,
@@ -128,6 +138,7 @@ fun SelectGameDialog(
                         
                         LazyColumn(
                             modifier = Modifier
+                                .startFocus(key = detectedGames)
                                 .fillMaxWidth()
                                 .padding(horizontal = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -141,17 +152,31 @@ fun SelectGameDialog(
                         }
                     }
                 }
+                }
                 
                 // Bottom buttons
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(horizontal = 16.dp, vertical = if (isShortScreen()) 4.dp else 16.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // The user may have saves in a custom folder too
+                    if (!scan.isRunning && detectedGames.isNotEmpty()) {
+                        TextButton(
+                            onClick = onBrowseFolder,
+                            modifier = Modifier.focusRing(CircleShape),
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = SaveStateRed
+                            )
+                        ) {
+                            Text("Browse Other Folder")
+                        }
+                    }
                     TextButton(
                         onClick = onDismiss,
+                        modifier = Modifier.focusRing(CircleShape),
                         colors = ButtonDefaults.textButtonColors(
                             contentColor = TextSecondary
                         )
@@ -200,7 +225,7 @@ private fun GameDialogHeader(
         
         IconButton(
             onClick = onClose,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.size(32.dp).focusRing(CircleShape)
         ) {
             Icon(
                 imageVector = Icons.Filled.Close,
@@ -214,38 +239,21 @@ private fun GameDialogHeader(
 }
 
 /**
- * Prompt to select the SAVEDATA folder - clear and direct
+ * Asks for the folder of the saves. The texts come from the entry of the emulator.
+ *
+ * @param problem why the folder picked before was not good
+ * @param onScanProtected null when protected folders are turned off, or not useful
  */
 @Composable
 private fun SelectFolderPrompt(
-    emulatorName: String,
+    emulator: EmulatorInfo,
+    problem: String?,
+    onScanProtected: (() -> Unit)?,
     onBrowseFolder: () -> Unit
 ) {
-    val isRetroArch = emulatorName == "RetroArch"
-    val isDolphin = emulatorName == "Dolphin"
-    val isSwitch = emulatorName == "Eden" || emulatorName == "Yuzu" || emulatorName == "Citron"
-    
-    // Get folder structure based on emulator
-    val folderPath = when (emulatorName) {
-        "PPSSPP" -> "PSP/SAVEDATA"
-        "RetroArch" -> "RetroArch/saves  or  RetroArch/states"
-        "Dolphin" -> "dolphin-emu"
-        "DuckStation" -> "duckstation/memcards"
-        "M64Plus FZ" -> "M64Plus FZ  (external data folder)"
-        "Citra" -> "citra-emu/sdmc"
-        "Azahar" -> "azahar-emu/sdmc"
-        "DraStic" -> "DraStic/backup"
-        "Flycast" -> "flycast/data"
-        "mGBA" -> "mGBA/saves"
-        "Lemuroid" -> "Lemuroid/saves"
-        "Pizza Boy" -> "PizzaBoy/saves"
-        "AetherSX2" -> "AetherSX2/memcards"
-        "Vita3K" -> "Vita3K/ux0/user"
-        "Yuzu" -> "yuzu/nand/user/save"
-        "Citron" -> "citron/nand/user/save"
-        "Eden" -> "Eden/nand/user/save"
-        else -> "emulator/saves"
-    }
+    val name = emulator.displayName
+    val folderToPick = emulator.entry.folderToPick
+    val hasOwnFolder = folderToPick == null && emulator.providerAuthority != null
     
     Column(
         modifier = Modifier
@@ -273,9 +281,19 @@ private fun SelectFolderPrompt(
             fontWeight = FontWeight.Bold
         )
         
+        if (problem != null) {
+            Text(
+                text = problem,
+                color = SaveStateRed,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+        
         // Instructions
         Text(
-            text = "Navigate to your $emulatorName save folder:",
+            text = if (hasOwnFolder) "$name shares its folder with other apps. Open it and tap \"Use this folder\":"
+                   else "Navigate to your $name save folder:",
             color = TextSecondary,
             fontSize = 14.sp,
             textAlign = TextAlign.Center
@@ -283,28 +301,24 @@ private fun SelectFolderPrompt(
         
         // Path
         Text(
-            text = folderPath,
+            text = when {
+                folderToPick != null -> folderToPick
+                hasOwnFolder -> name
+                else -> emulator.protectedFolders.first().removePrefix("/storage/emulated/0/")
+            },
             color = Color(0xFF4CAF50),
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
         
-        // RetroArch-specific hint
-        if (isRetroArch) {
+        val hint = listOfNotNull(
+            "If another folder opens, choose $name in the menu at the top left.".takeIf { hasOwnFolder },
+            emulator.entry.pickHint
+        ).joinToString("\n").ifEmpty { null }
+        if (hint != null) {
             Text(
-                text = "Select \"saves\" for battery saves (.srm) or \"states\" for save states",
-                color = TextMuted,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 16.sp
-            )
-        }
-        
-        // Dolphin-specific hint
-        if (isDolphin) {
-            Text(
-                text = "Select the root folder or a subfolder:\n• GC → GameCube memory card saves\n• Wii → Wii NAND saves\n• StateSaves → save states",
+                text = hint,
                 color = TextMuted,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -320,7 +334,9 @@ private fun SelectFolderPrompt(
             ),
             modifier = Modifier
                 .fillMaxWidth(0.85f)
-                .height(52.dp),
+                .height(52.dp)
+                .startFocus(key = problem)
+                .focusRing(RoundedCornerShape(12.dp)),
             shape = RoundedCornerShape(12.dp)
         ) {
             Icon(
@@ -336,49 +352,64 @@ private fun SelectFolderPrompt(
             )
         }
         
-        Spacer(modifier = Modifier.height(4.dp))
+        if (onScanProtected != null) {
+            TextButton(
+                onClick = onScanProtected,
+                modifier = Modifier.focusRing(CircleShape),
+                colors = ButtonDefaults.textButtonColors(contentColor = SaveStateRed)
+            ) {
+                Text("Scan Protected Folders")
+            }
+        }
         
         // Important warning — at the bottom, less prominent
-        Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = DarkSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top
+        val warning = when {
+            hasOwnFolder -> "If it is empty, open $name once and save in a game, then try again."
+            emulator.protectedFolders.isNotEmpty() ->
+                "If you have not chosen another folder in $name, its saves can be in a folder that " +
+                    "Android does not let you pick. Protected Folders in Settings can open it " +
+                    "(needs Shizuku, Shevery or root)."
+            else -> null
+        }
+        if (warning != null) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = DarkSurfaceVariant,
+                // It has the focus only to scroll here with the gamepad
+                modifier = Modifier.padding(horizontal = 4.dp).focusRing(RoundedCornerShape(6.dp)).focusable()
             ) {
-                Text(
-                    text = "⚠️",
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(top = 1.dp)
-                )
-                Text(
-                    text = when {
-                        isRetroArch -> "Make sure RetroArch saves to an accessible folder (e.g. Internal Storage/RetroArch), not the default Android/data location."
-                        isDolphin -> "Make sure Dolphin's user directory is set to an accessible folder (e.g. Internal Storage/dolphin-emu)."
-                        isSwitch -> "Without root, $emulatorName must be configured with a custom save path: open $emulatorName → Settings → System → Storage and set a save data location outside Android/data, then pick that folder here."
-                        else -> "If you haven't set a custom save folder in your emulator, the default Android/data location may not be accessible."
-                    },
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
-                )
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = "⚠️",
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 1.dp)
+                    )
+                    Text(
+                        text = warning,
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Shown when a root scan completes but finds no saves.
- * If [supportsManualPath] is true, also offers a SAF "Browse manually" button
- * so the user can locate a custom save folder configured inside the emulator.
+ * Shown when the scan of the protected folders finds no saves, or cannot be done: then
+ * [problem] tells the reason and what to do. Also offers to pick a folder, for the users
+ * who have chosen another one inside the emulator.
  */
 @Composable
-private fun RootEmptyState(
+private fun ProtectedEmptyState(
     emulatorName: String,
-    supportsManualPath: Boolean = false,
+    problem: String? = null,
+    onRetryScan: () -> Unit = {},
     onBrowseFolder: () -> Unit = {}
 ) {
     Column(
@@ -399,20 +430,19 @@ private fun RootEmptyState(
         )
 
         Text(
-            text = "No Saves Found",
+            text = if (problem != null) "Folder Not Opened" else "No Saves Found",
             color = TextPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold
         )
 
         Text(
-            text = if (supportsManualPath) {
-                "No save data was found in $emulatorName's default folders.\n" +
-                    "If you set a custom save path inside $emulatorName, " +
-                    "browse to that folder manually below."
+            text = if (problem != null) {
+                problem
             } else {
                 "No save data was found in $emulatorName's protected folders.\n" +
-                    "Make sure the emulator has been launched at least once and has save data."
+                    "Make sure that a game has saved at least once. " +
+                    "If you chose another folder inside $emulatorName, select it below."
             },
             color = TextSecondary,
             fontSize = 14.sp,
@@ -420,31 +450,50 @@ private fun RootEmptyState(
             lineHeight = 20.sp
         )
 
-        if (supportsManualPath) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Button(
-                onClick = onBrowseFolder,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = SaveStateRed
-                ),
+        if (problem != null) {
+            OutlinedButton(
+                onClick = onRetryScan,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
+                border = androidx.compose.foundation.BorderStroke(1.dp, SaveStateRed.copy(alpha = 0.5f)),
                 modifier = Modifier
                     .fillMaxWidth(0.85f)
-                    .height(52.dp),
+                    .height(52.dp)
+                    .focusRing(RoundedCornerShape(12.dp)),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.FolderOpen,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Browse Save Folder",
+                    text = "Try Again",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Button(
+            onClick = onBrowseFolder,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SaveStateRed
+            ),
+            modifier = Modifier
+                .fillMaxWidth(0.85f)
+                .height(52.dp)
+                .startFocus(key = problem)
+                .focusRing(RoundedCornerShape(12.dp)),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.FolderOpen,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Browse Save Folder",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
 
         Spacer(modifier = Modifier.weight(1f, fill = false))
@@ -462,6 +511,7 @@ private fun GameListItem(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .focusRing(RoundedCornerShape(6.dp))
             .clip(RoundedCornerShape(6.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(6.dp),
@@ -500,7 +550,7 @@ private fun GameListItem(
                     color = TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 

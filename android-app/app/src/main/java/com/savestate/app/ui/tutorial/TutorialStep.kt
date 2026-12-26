@@ -56,10 +56,11 @@ object TutorialStrings {
         "Tap Browse to choose where backups are saved. Any folder on your device works " +
         "(for example Documents/SaveState). You can change it later."
 
-    const val ROOT_TITLE = "Root Mode (Optional)"
+    const val ROOT_TITLE = "Protected Folders (Optional)"
     const val ROOT_BODY =
-        "Turn this ON only if your device is rooted. It lets SaveState reach saves in " +
-        "protected folders (Dolphin, DuckStation). Leave it OFF otherwise."
+        "Some emulators (Dolphin, DuckStation) keep saves in folders that Android protects. " +
+        "Turn this ON if you use Shizuku or Shevery, or if your device is rooted. " +
+        "Leave it OFF otherwise."
 
     const val ADVANCED_TITLE = "Advanced Options"
     const val ADVANCED_BODY =

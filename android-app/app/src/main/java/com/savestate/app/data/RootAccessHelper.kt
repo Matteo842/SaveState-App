@@ -1,8 +1,13 @@
 package com.savestate.app.data
 
 import android.util.Log
+import com.savestate.app.data.access.AccessRules
+import com.savestate.app.data.access.PrivilegedFiles
 import com.topjohnwu.superuser.Shell
 import java.io.File
+import java.io.FileInputStream
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * Provides root-privileged file access via libsu for emulators that store
@@ -11,7 +16,7 @@ import java.io.File
  * All operations run shell commands through `su` and should be called
  * from a background thread.
  */
-class RootAccessHelper {
+class RootAccessHelper : PrivilegedFiles {
 
     companion object {
         private const val TAG = "RootAccessHelper"
@@ -47,7 +52,7 @@ class RootAccessHelper {
     /**
      * Test if a directory exists at [path].
      */
-    fun directoryExists(path: String): Boolean {
+    override fun directoryExists(path: String): Boolean {
         val result = Shell.cmd("[ -d '${escapePath(path)}' ] && echo YES").exec()
         return result.isSuccess && result.out.any { it.trim() == "YES" }
     }
@@ -73,7 +78,7 @@ class RootAccessHelper {
     /**
      * List only directory names inside [dirPath] (non-recursive).
      */
-    fun listDirectories(dirPath: String): List<String> {
+    override fun listDirectories(dirPath: String): List<String> {
         val escaped = escapePath(dirPath)
         val result = Shell.cmd(
             "ls -1 '$escaped' 2>/dev/null"
@@ -95,7 +100,7 @@ class RootAccessHelper {
     /**
      * List only file names inside [dirPath] (non-recursive).
      */
-    fun listFileNames(dirPath: String): List<String> {
+    override fun listFileNames(dirPath: String): List<String> {
         val escaped = escapePath(dirPath)
         val result = Shell.cmd(
             "find '$escaped' -maxdepth 1 -type f -printf '%f\\n' 2>/dev/null"
@@ -119,7 +124,7 @@ class RootAccessHelper {
     /**
      * Count files in a directory (non-recursive).
      */
-    fun countFiles(dirPath: String): Int {
+    override fun countFiles(dirPath: String): Int {
         val escaped = escapePath(dirPath)
         val result = Shell.cmd(
             "find '$escaped' -maxdepth 1 -type f 2>/dev/null | wc -l"
@@ -128,148 +133,120 @@ class RootAccessHelper {
     }
 
     /**
-     * Recursively copy [sourcePath] into [destDir].
-     * The destination directory must be writable by the app (e.g. cache dir).
-     * Uses `su` to read from the protected source and writes to an
-     * app-accessible destination.
+     * List every file below [dirPath] with its size; the paths are relative to [dirPath].
+     * A folder that does not exist has no files.
      *
-     * Uses `cp -a` (archive) to preserve timestamps so that the extracted
-     * cache copy retains the original file modification times — important when
-     * these are later copied back to the emulator via [copyFromCache].
+     * @throws IOException if the folder, or a part of it, cannot be listed
      */
-    fun copyToCache(sourcePath: String, destDir: File): Boolean {
-        destDir.mkdirs()
-        val src = escapePath(sourcePath)
-        val dst = escapePath(destDir.absolutePath)
-
-        // Prefer cp -a (archive: preserves timestamps, permissions, symlinks).
-        // Fall back to cp -rf for older Android shells that lack -a.
-        var result = Shell.cmd("cp -a '$src'/. '$dst/'").exec()
-        if (!result.isSuccess) {
-            Log.w(TAG, "copyToCache: cp -a failed, retrying with cp -rf")
-            result = Shell.cmd("cp -rf '$src'/. '$dst/'").exec()
+    override fun listFilesWithSize(dirPath: String, subfolders: Boolean): List<SaveFile> {
+        if (!directoryExists(dirPath)) return emptyList()
+        val depth = if (subfolders) "" else "-maxdepth 1"
+        val lines = run(
+            "( cd '${escapePath(dirPath)}' && find . $depth -type f -exec stat -c '%s %n' {} + )",
+            "cannot list '$dirPath'"
+        )
+        // Each line is "<size> ./<path>"
+        return lines.filter { it.isNotEmpty() }.map { line ->
+            val size = line.substringBefore(" ./").toLongOrNull()
+                ?: throw IOException("cannot list '$dirPath': $line")
+            SaveFile(line.substringAfter(" ./"), size)
         }
-        if (!result.isSuccess) {
-            Log.e(TAG, "copyToCache failed: ${result.out}")
-        }
-        return result.isSuccess
     }
 
-    /**
-     * Delete all files and subdirectories **inside** [dirPath] via root,
-     * without removing [dirPath] itself. Used to clear stale save files from
-     * a protected emulator directory before a restore operation.
-     *
-     * Safe to call even if the directory is empty; a non-existent path is a
-     * no-op (returns true).
-     */
-    fun deleteContents(dirPath: String): Boolean {
-        if (!directoryExists(dirPath)) return true // nothing to delete
-
-        val escaped = escapePath(dirPath)
-        // Delete everything inside the directory but keep the directory itself.
-        // `find -mindepth 1 -delete` works bottom-up so nested items are removed first.
-        val result = Shell.cmd(
-            "find '$escaped' -mindepth 1 -delete 2>/dev/null"
-        ).exec()
-        if (!result.isSuccess) {
-            // Fallback: rm -rf on the contents (slightly less safe but widely supported)
-            val fallback = Shell.cmd("rm -rf '$escaped'/* '$escaped'/.[!.]* 2>/dev/null").exec()
-            if (!fallback.isSuccess) {
-                Log.w(TAG, "deleteContents: could not clear '$dirPath' (non-fatal): ${fallback.out}")
-                return false
+    /** Reads the file through a copy in [workDir], deleted when the stream is closed. */
+    override fun open(path: String, workDir: File): InputStream {
+        workDir.mkdirs()
+        val copy = File.createTempFile("root", null, workDir)
+        try {
+            copyToAppFile(path, copy)
+            return object : FileInputStream(copy) {
+                override fun close() {
+                    super.close()
+                    copy.delete()
+                }
             }
+        } catch (e: Exception) {
+            copy.delete()
+            throw e
         }
-        Log.d(TAG, "deleteContents: cleared '$dirPath'")
-        return true
     }
 
     /**
-     * Copy the contents of [sourceDir] (app-writable) back to the
-     * protected [destPath] via root, then fix ownership and SELinux
-     * context so the target app can read its own save files.
+     * Copy the content of a protected file into [dest], a file of this app.
      *
-     * Root restore permission strategy:
+     * The app creates [dest] and root only fills it, so it always belongs to the app.
+     * A copy made with `cp -a` keeps the owner, the permissions and the SELinux label of
+     * the emulator, and then this app may not be able to open it.
+     */
+    fun copyToAppFile(sourcePath: String, dest: File) {
+        dest.parentFile?.mkdirs()
+        dest.outputStream().close()
+        run(
+            "cat '${escapePath(sourcePath)}' > '${escapePath(dest.absolutePath)}'",
+            "cannot read '$sourcePath'"
+        )
+    }
+
+    /**
+     * Write the content of [source], a file of this app, into the protected file
+     * [destPath], then fix ownership and SELinux context so the emulator can read its
+     * own save. Only this file and the folders created for it are changed.
+     *
+     * Permission strategy:
      *  1. Resolve numeric UID/GID by walking UP the path tree to avoid issues
      *     with symbolic name resolution on different Android versions.
-     *  2. Use `cp -a` (archive mode) to preserve file timestamps — emulators
-     *     like Eden validate timestamp coherence and may discard saves with
-     *     future/zero timestamps produced by a plain `cp -rf`.
-     *  3. Apply Android-standard permissions: 0755 for directories and 0644
-     *     for files. Using 770/660 (no world-read) can break emulators that
-     *     read their own data through FUSE with a helper process running as a
-     *     different user in the same app's group.
-     *  4. Run `restorecon -RF` to fix SELinux labels.
+     *  2. Use Eden's exact native values: 0770 for directories, 0660 for files.
+     *  3. Run `restorecon -F` to fix SELinux labels.
      */
-    fun copyFromCache(sourceDir: File, destPath: String): Boolean {
-        val src = escapePath(sourceDir.absolutePath)
+    override fun writeFile(source: File, destPath: String) {
         val dst = escapePath(destPath)
+        val parent = destPath.substringBeforeLast('/')
 
-        // Ensure destination directory exists (Eden may have deleted it when
-        // the user cleared saves through the emulator UI).
-        Shell.cmd("mkdir -p '$dst'").exec()
-
-        // Resolve owner BEFORE copying.
+        // Resolve owner BEFORE writing.
         // We prefer numeric uid:gid (e.g. "10123:10123") because symbolic
         // names like "u0_a123" may not be resolvable in all shell environments.
         // Fallback chain:
         //   1. Numeric uid:gid from ancestor directory walk
         //   2. Symbolic owner from ancestor directory walk
         //   3. Package UID from `dumpsys package <pkg>` (when all ancestors are root-owned)
-        val numericOwner = findAppOwnerNumeric(destPath)
-        val symbolicOwner = if (numericOwner == null) findAppOwner(destPath) else null
-        val packageOwner = if (numericOwner == null && symbolicOwner == null)
-            getPackageUidFromPath(destPath)
-        else null
-        val resolvedOwner = numericOwner ?: symbolicOwner ?: packageOwner
-        Log.d(TAG, "copyFromCache: resolved owner='$resolvedOwner' " +
-                   "(numeric=$numericOwner, symbolic=$symbolicOwner, pkg=$packageOwner) for '$destPath'")
+        val owner = findAppOwnerNumeric(destPath) ?: findAppOwner(destPath) ?: getPackageUidFromPath(destPath)
+        if (owner == null) Log.w(TAG, "writeFile: no owner found for '$destPath' – skipping chown")
 
-        // Use cp -a (archive) to preserve timestamps — critical for emulators
-        // that validate save-file timestamps against internal NAND metadata.
-        // Fall back to cp -rf if -a is not supported.
-        var copyResult = Shell.cmd("cp -a '$src'/. '$dst/'").exec()
-        if (!copyResult.isSuccess) {
-            Log.w(TAG, "cp -a failed (${copyResult.out}), falling back to cp -rf")
-            copyResult = Shell.cmd("cp -rf '$src'/. '$dst/'").exec()
+        // The emulator may have deleted its folder when the user cleared the saves there.
+        val newFolders = generateSequence(parent) { it.substringBeforeLast('/', "") }
+            .takeWhile { it.isNotEmpty() && !directoryExists(it) }
+            .toList()
+        // The card was taken out: root would make the folders in the memory of the phone.
+        if (AccessRules.cardOf(destPath) in newFolders) throw IOException("Root: the SD card is not in the device")
+        if (newFolders.isNotEmpty()) run("mkdir -p '${escapePath(parent)}'", "cannot create '$parent'")
+
+        run("cat '${escapePath(source.absolutePath)}' > '$dst'", "cannot write '$destPath'")
+
+        newFolders.forEach { giveToApp(it, owner, "770") }
+        giveToApp(destPath, owner, "660")
+    }
+
+    /** Owner, permissions and SELinux label of one file or folder. Failures are not fatal. */
+    private fun giveToApp(path: String, owner: String?, mode: String) {
+        val escaped = escapePath(path)
+        if (owner != null && !Shell.cmd("chown '$owner' '$escaped' 2>/dev/null").exec().isSuccess) {
+            Log.w(TAG, "chown failed (non-fatal): $path")
         }
-        if (!copyResult.isSuccess) {
-            Log.e(TAG, "copyFromCache cp failed: ${copyResult.out}")
-            return false
-        }
-
-        // Restore ownership so the emulator app can read/write its saves.
-        if (resolvedOwner != null) {
-            val chownResult = Shell.cmd("chown -R '$resolvedOwner' '$dst'").exec()
-            if (!chownResult.isSuccess) {
-                Log.w(TAG, "chown after restore failed (non-fatal): ${chownResult.out}")
-            } else {
-                Log.d(TAG, "Restored ownership '$resolvedOwner' on '$dst'")
-            }
-        } else {
-            Log.w(TAG, "findAppOwner returned null for '$destPath' – skipping chown")
-        }
-
-        // Fix file permissions using Eden's exact native values:
-        //   - Directories: 0770 (rwxrwx---) so the emulator process and its
-        //     helper threads can traverse subdirectories.
-        //   - Files:       0660 (rw-rw----) so the emulator can read/write.
-        Shell.cmd(
-            "find '$dst' -type d -exec chmod 770 {} \\; 2>/dev/null ; " +
-            "find '$dst' -type f -exec chmod 660 {} \\; 2>/dev/null"
-        ).exec()
-
-        // Restore SELinux context so Android's security layer allows access.
+        Shell.cmd("chmod $mode '$escaped' 2>/dev/null").exec()
         // restorecon is a no-op on non-SELinux devices, so safe to always run.
-        val seResult = Shell.cmd("restorecon -RF '$dst' 2>/dev/null").exec()
-        if (!seResult.isSuccess) {
-            Log.d(TAG, "restorecon not available or failed (non-fatal)")
-        } else {
-            Log.d(TAG, "SELinux context restored on '$dst'")
-        }
+        Shell.cmd("restorecon -F '$escaped' 2>/dev/null").exec()
+    }
 
-        Log.i(TAG, "copyFromCache complete: src=$src dst=$dst owner=$resolvedOwner")
-        return true
+    /** Delete one file. Does nothing when it does not exist. */
+    override fun deleteFile(path: String) {
+        run("[ -d '${escapePath(path)}' ] || rm -f '${escapePath(path)}'", "cannot delete '$path'")
+    }
+
+    /** Run a command and return its output, or throw with [problem] when it fails. */
+    private fun run(command: String, problem: String): List<String> {
+        val result = Shell.cmd(command).exec()
+        if (!result.isSuccess) throw IOException("Root: $problem ${result.err.joinToString(" ")}".trim())
+        return result.out
     }
 
     /**
@@ -331,7 +308,7 @@ class RootAccessHelper {
     /**
      * Get the last-modified timestamp (epoch millis) for a path.
      */
-    fun getLastModified(path: String): Long {
+    override fun getLastModified(path: String): Long {
         val escaped = escapePath(path)
         val result = Shell.cmd("stat -c %Y '$escaped' 2>/dev/null").exec()
         val seconds = result.out.firstOrNull()?.trim()?.toLongOrNull() ?: return 0L

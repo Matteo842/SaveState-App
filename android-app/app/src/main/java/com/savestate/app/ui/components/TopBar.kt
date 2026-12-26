@@ -2,6 +2,7 @@ package com.savestate.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -86,7 +87,7 @@ fun SaveStateTopBar(
                 val iconSize = if (compact) 20.dp else 22.dp
                 
                 // Controller mapping button
-                IconButton(onClick = onControllerClick) {
+                IconButton(onClick = onControllerClick, modifier = Modifier.focusRing(CircleShape)) {
                     Icon(
                         imageVector = Icons.Filled.SportsEsports,
                         contentDescription = "Controller Settings",
@@ -96,7 +97,7 @@ fun SaveStateTopBar(
                 }
 
                 // Theme toggle (sun/moon) - matching desktop
-                IconButton(onClick = onThemeToggle) {
+                IconButton(onClick = onThemeToggle, modifier = Modifier.focusRing(CircleShape)) {
                     Icon(
                         imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                         contentDescription = "Toggle theme",
@@ -108,7 +109,7 @@ fun SaveStateTopBar(
                 // Settings gear icon
                 IconButton(
                     onClick = onSettingsClick,
-                    modifier = Modifier.tutorialTarget("settings_btn")
+                    modifier = Modifier.focusRing(CircleShape).tutorialTarget("settings_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Settings,

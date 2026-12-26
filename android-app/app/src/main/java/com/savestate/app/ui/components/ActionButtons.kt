@@ -10,8 +10,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -142,7 +145,7 @@ fun SaveStateButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(buttonHeight),
+        modifier = modifier.height(buttonHeight).focusRing(),
         shape = RoundedCornerShape(4.dp),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (isPrimary) accentColor.copy(alpha = 0.15f) else Color.Transparent,
@@ -299,7 +302,8 @@ fun GeneralSection(
     compact: Boolean = false,
     stackVertically: Boolean = false,
     tightSpacing: Boolean = false,
-    controllerMode: Boolean = false
+    controllerMode: Boolean = false,
+    newProfileFocus: FocusRequester = remember { FocusRequester() }
 ) {
     val gap = if (tightSpacing) 4.dp else 6.dp
     val dense = tightSpacing
@@ -322,7 +326,7 @@ fun GeneralSection(
                     compact = compact,
                     dense = dense,
                     gamepadBadge = if (controllerMode) "St" else null,
-                    modifier = Modifier.fillMaxWidth().tutorialTarget("new_profile_btn")
+                    modifier = Modifier.fillMaxWidth().focusRequester(newProfileFocus).tutorialTarget("new_profile_btn")
                 )
                 SaveStateButton(
                     text = "Settings",
@@ -348,7 +352,7 @@ fun GeneralSection(
                     isPrimary = true,
                     accentColor = SaveStateRed,
                     gamepadBadge = if (controllerMode) "St" else null,
-                    modifier = Modifier.weight(1f).tutorialTarget("new_profile_btn")
+                    modifier = Modifier.weight(1f).focusRequester(newProfileFocus).tutorialTarget("new_profile_btn")
                 )
                 SaveStateButton(
                     text = "Settings",
@@ -377,7 +381,8 @@ fun LandscapeUnifiedActionRail(
     hasProfileSelected: Boolean,
     extraDense: Boolean,
     modifier: Modifier = Modifier,
-    controllerMode: Boolean = false
+    controllerMode: Boolean = false,
+    newProfileFocus: FocusRequester = remember { FocusRequester() }
 ) {
     val gap = if (extraDense) 2.dp else 4.dp
     val railWidth = if (extraDense) 144.dp else 154.dp
@@ -454,7 +459,7 @@ fun LandscapeUnifiedActionRail(
                     railStyle = true,
                     railExtraDense = extraDense,
                     gamepadBadge = if (controllerMode) "St" else null,
-                    modifier = Modifier.fillMaxWidth().tutorialTarget("new_profile_btn")
+                    modifier = Modifier.fillMaxWidth().focusRequester(newProfileFocus).tutorialTarget("new_profile_btn")
                 )
                 SaveStateButton(
                     text = "Settings",

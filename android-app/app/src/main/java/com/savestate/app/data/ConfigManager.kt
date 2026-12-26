@@ -5,25 +5,67 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.asCoroutineDispatcher
+import org.json.JSONException
 import org.json.JSONObject
-import java.io.File
+import java.util.concurrent.Executors
 
 /**
  * Manages the base configuration - specifically the external storage path.
  * This is the ONLY file stored in the app's internal directory.
  * Everything else (profiles, settings, backups) goes in the external folder.
+ * Before the user chooses that folder, profiles and settings are in the internal directory too.
  */
-class ConfigManager(private val context: Context) {
+class ConfigManager private constructor(private val context: Context) {
     
     companion object {
         private const val TAG = "ConfigManager"
         private const val CONFIG_FILE = "config.json"
         private const val KEY_BASE_URI = "baseUri"
         private const val KEY_BASE_PATH = "basePath" // Display path for UI
+
+        @Volatile
+        private var instance: ConfigManager? = null
+
+        /** One for the whole app, so that two screens never write the same files at the same time. */
+        fun get(context: Context): ConfigManager = instance ?: synchronized(this) {
+            instance ?: ConfigManager(context.applicationContext).also { instance = it }
+        }
     }
-    
-    private val configFile: File
-        get() = File(context.filesDir, CONFIG_FILE)
+
+    private val internalFolder = FileDataFolder(context.filesDir)
+    private val configFile = SafeFile(CONFIG_FILE) { parse(it) != null }
+
+    // Read once, then kept here.
+    private var isConfigRead = false
+    private var config: JSONObject? = null
+
+    /** The profiles and the settings of the app. */
+    val storage = AppStorage(
+        internal = internalFolder,
+        chosenFolder = { readConfig()?.let { dataFolder(Uri.parse(it.getString(KEY_BASE_URI))) } },
+        worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher(),
+        log = { Log.w("AppStorage", it) }
+    )
+
+    fun dataFolder(uri: Uri): DataFolder = SafDataFolder(context.contentResolver, uri)
+
+    private fun parse(text: String): JSONObject? = try {
+        JSONObject(text).takeIf { it.optString(KEY_BASE_URI).isNotEmpty() }
+    } catch (e: JSONException) {
+        null
+    }
+
+    /** Returns null when no folder was chosen. Throws when the file is there and cannot be read. */
+    @Synchronized
+    private fun readConfig(): JSONObject? {
+        if (!isConfigRead) {
+            val content = configFile.read(internalFolder)
+            config = content.main?.let(::parse) ?: content.spare?.let(::parse)
+            isConfigRead = true
+        }
+        return config
+    }
     
     /**
      * Gets the SAF URI for the external storage folder.
@@ -31,20 +73,7 @@ class ConfigManager(private val context: Context) {
      */
     fun getBaseUri(): Uri? {
         return try {
-            if (!configFile.exists()) {
-                Log.d(TAG, "No config file, base URI not set")
-                return null
-            }
-            
-            val json = configFile.readText()
-            val obj = JSONObject(json)
-            val uriString = obj.optString(KEY_BASE_URI, null)
-            
-            if (uriString != null) {
-                Uri.parse(uriString)
-            } else {
-                null
-            }
+            readConfig()?.let { Uri.parse(it.getString(KEY_BASE_URI)) }
         } catch (e: Exception) {
             Log.e(TAG, "Error reading config: ${e.message}", e)
             null
@@ -56,11 +85,7 @@ class ConfigManager(private val context: Context) {
      */
     fun getBasePath(): String? {
         return try {
-            if (!configFile.exists()) return null
-            
-            val json = configFile.readText()
-            val obj = JSONObject(json)
-            obj.optString(KEY_BASE_PATH, null)
+            readConfig()?.optString(KEY_BASE_PATH)?.ifEmpty { null }
         } catch (e: Exception) {
             Log.e(TAG, "Error reading base path: ${e.message}", e)
             null
@@ -68,19 +93,18 @@ class ConfigManager(private val context: Context) {
     }
     
     /**
-     * Saves the base URI (after user selects folder via SAF).
+     * Saves the base URI (after user selects folder via SAF). Throws if it cannot be saved.
      */
+    @Synchronized
     fun saveBaseUri(uri: Uri, displayPath: String) {
-        try {
-            val obj = JSONObject().apply {
-                put(KEY_BASE_URI, uri.toString())
-                put(KEY_BASE_PATH, displayPath)
-            }
-            configFile.writeText(obj.toString(2))
-            Log.d(TAG, "Saved base URI: $uri")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error saving config: ${e.message}", e)
+        val obj = JSONObject().apply {
+            put(KEY_BASE_URI, uri.toString())
+            put(KEY_BASE_PATH, displayPath)
         }
+        configFile.write(internalFolder, obj.toString(2))
+        config = obj
+        isConfigRead = true
+        Log.d(TAG, "Saved base URI: $uri")
     }
     
     /**
@@ -105,21 +129,6 @@ class ConfigManager(private val context: Context) {
     }
     
     /**
-     * Checks if we have valid permission for the stored URI.
-     */
-    fun hasValidPermission(): Boolean {
-        val uri = getBaseUri() ?: return false
-        
-        return try {
-            val docFile = DocumentFile.fromTreeUri(context, uri)
-            docFile != null && docFile.exists() && docFile.canWrite()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error checking permission: ${e.message}", e)
-            false
-        }
-    }
-    
-    /**
      * Gets or creates a DocumentFile for writing files in the base folder.
      */
     fun getBaseDocumentFile(): DocumentFile? {
@@ -133,16 +142,13 @@ class ConfigManager(private val context: Context) {
     }
     
     /**
-     * Clears the configuration (for reset).
+     * Clears the configuration (for reset). Throws if it cannot be cleared.
      */
+    @Synchronized
     fun clearConfig() {
-        try {
-            if (configFile.exists()) {
-                configFile.delete()
-            }
-            Log.d(TAG, "Config cleared")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error clearing config: ${e.message}", e)
-        }
+        configFile.fileNames.forEach(internalFolder::delete)
+        config = null
+        isConfigRead = true
+        Log.d(TAG, "Config cleared")
     }
 }
