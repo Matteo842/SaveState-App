@@ -143,6 +143,7 @@ class BackupManager(
                 bytesWritten += bytes
                 onProgress?.invoke(bytesWritten, sourceSize)
             }
+            BackupArchive.checkHasContent(written)
             BackupArchive.verify(tempZip, written)
 
             // 4. Copy it to the backup folder

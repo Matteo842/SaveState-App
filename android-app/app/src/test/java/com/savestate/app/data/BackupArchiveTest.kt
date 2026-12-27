@@ -70,6 +70,15 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun aSaveWithOnlyEmptyFilesIsRefused() {
+        val empty = Fingerprint(0, 0)
+        assertThrows(BackupProblem::class.java) {
+            BackupArchive.checkHasContent(mapOf("a.sav" to empty, "b.sav" to empty))
+        }
+        BackupArchive.checkHasContent(mapOf("a.sav" to empty, "b.sav" to Fingerprint(1, 1)))
+    }
+
+    @Test
     fun verifyFindsMissingAndDifferentFiles() {
         val folder = TestFolder("a.sav" to "aaaa", "b.sav" to "bbbb")
         val zip = temp.newFile()

@@ -221,6 +221,8 @@ class RootAccessHelper : PrivilegedFiles {
         if (newFolders.isNotEmpty()) run("mkdir -p '${escapePath(parent)}'", "cannot create '$parent'")
 
         run("cat '${escapePath(source.absolutePath)}' > '$dst'", "cannot write '$destPath'")
+        // Without this Android writes later: a phone that turns off meanwhile has an empty save.
+        Shell.cmd("fsync '$dst' 2>/dev/null || sync").exec()
 
         newFolders.forEach { giveToApp(it, owner, "770") }
         giveToApp(destPath, owner, "660")

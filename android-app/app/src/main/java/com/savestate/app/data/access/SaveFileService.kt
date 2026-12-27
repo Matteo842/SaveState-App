@@ -120,6 +120,8 @@ class SaveFileService : ISaveFileService.Stub() {
             while (done < content.size) {
                 done += Os.pwrite(file, content, done, content.size - done, offset + done)
             }
+            // Without this Android writes later: a phone that turns off meanwhile has an empty save.
+            Os.fsync(file)
         }
     }
 

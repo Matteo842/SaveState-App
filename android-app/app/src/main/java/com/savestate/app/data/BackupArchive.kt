@@ -90,6 +90,18 @@ object BackupArchive {
         return written
     }
 
+    /**
+     * Refuses a backup where every file is empty, as after a phone that turned off while it was
+     * writing: with the rotation of the old backups it would take the place of a good one.
+     */
+    fun checkHasContent(written: Map<String, Fingerprint>) {
+        if (written.values.any { it.size > 0 }) return
+        throw BackupProblem(
+            "All the files of this save are empty, so no backup was made.\n" +
+                "Your older backups were not changed: you can restore one of them."
+        )
+    }
+
     /** Reads [archive] back and compares it with what [write] returned. */
     fun verify(archive: File, expected: Map<String, Fingerprint>) {
         val found = ZipFile(archive).use { zip ->

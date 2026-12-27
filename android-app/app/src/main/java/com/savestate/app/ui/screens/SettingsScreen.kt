@@ -1,5 +1,6 @@
 package com.savestate.app.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
@@ -99,6 +100,7 @@ fun SettingsScreen(
             }
         }
         CommunityBox()
+        PrivacyBox()
         Text(
             text = "SaveState $appVersion",
             color = TextMuted,
@@ -414,17 +416,7 @@ private fun CommunityBox() = GroupBox(title = "Community") {
     AppButton(
         text = "Join the Discord Server",
         icon = LineIcons.Chat,
-        onClick = {
-            try {
-                val intent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://discord.gg/6d7Qv4hAky")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
-            } catch (_: Exception) {
-                // No browser/Discord app available; silently ignore.
-            }
-        },
+        onClick = { openLink(context, "https://discord.gg/6d7Qv4hAky") },
         modifier = Modifier.fillMaxWidth()
     )
     Text(
@@ -434,4 +426,32 @@ private fun CommunityBox() = GroupBox(title = "Community") {
         lineHeight = 18.sp,
         modifier = Modifier.padding(start = 2.dp, top = 8.dp)
     )
+}
+
+/** Google Play wants the link to the privacy policy in the app too, not only in the store. */
+@Composable
+private fun PrivacyBox() = GroupBox(title = "Privacy and Terms") {
+    val context = LocalContext.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppButton(
+            text = "Privacy Policy",
+            onClick = { openLink(context, "https://matteo842.dev/SaveState/docs/android-privacy.html") },
+            modifier = Modifier.weight(1f)
+        )
+        AppButton(
+            text = "Terms",
+            onClick = { openLink(context, "https://matteo842.dev/SaveState/docs/android-terms.html") },
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+private fun openLink(context: Context, address: String) {
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Exception) {
+        // No app can open the link: nothing to do.
+    }
 }

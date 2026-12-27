@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 
@@ -59,7 +60,12 @@ class SafDocuments(private val resolver: ContentResolver) {
     fun write(file: Uri, source: File) {
         val output = resolver.openOutputStream(file, "wt")
             ?: throw IOException("The file cannot be written")
-        output.use { out -> source.inputStream().use { it.copyTo(out) } }
+        output.use { out ->
+            source.inputStream().use { it.copyTo(out) }
+            // Without this Android writes later: a phone that turns off meanwhile has an empty file.
+            // Not every provider can do it: some give a pipe and not a file.
+            runCatching { (out as? FileOutputStream)?.fd?.sync() }
+        }
     }
 
     fun createFile(folder: Uri, name: String): Uri = create(folder, "application/octet-stream", name)
