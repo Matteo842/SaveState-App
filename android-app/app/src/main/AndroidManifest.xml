@@ -13,10 +13,6 @@
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
     
-    <!-- For detecting installed emulators (Android 11+) -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
-
     <!-- Required by Play Integrity API -->
     <uses-permission android:name="android.permission.INTERNET" />
 
@@ -28,6 +24,95 @@
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.hamondev.shevery" />
         <package android:name="af.shizuku.plus.api" />
+
+        <!-- The supported emulators: from Android 11 the app sees only the ones written here.
+             The same packages as in Emulators.kt, checked by EmulatorsTest. -->
+        <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="org.ppsspp.ppssppgold" />
+        <package android:name="org.ppsspp.ppsspplegacy" />
+        <package android:name="org.ppsspp.ppssppvr" />
+        <package android:name="com.retroarch" />
+        <package android:name="com.retroarch.aarch64" />
+        <package android:name="com.retroarch.ra32" />
+        <package android:name="com.retroarch.quest" />
+        <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.dolphinemu.dolphinemu.debug" />
+        <package android:name="org.dolphinemu.mmjr" />
+        <package android:name="info.cemu.cemu" />
+        <package android:name="info.cemu.cemu.debug" />
+        <package android:name="info.cemu.cemu.watermelonu" />
+        <package android:name="com.github.stenzek.duckstation" />
+        <package android:name="org.mupen64plusae.v3.fzurita" />
+        <package android:name="org.mupen64plusae.v3.fzurita.pro" />
+        <package android:name="org.mupen64plusae.v3.alpha" />
+        <package android:name="org.citra.citra_emu" />
+        <package android:name="org.citra.citra_emu.canary" />
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="org.azahar_emu.azahar.debug" />
+        <package android:name="io.github.lime3ds.android" />
+        <package android:name="io.github.lime3ds.android.debug" />
+        <package android:name="com.dsemu.drastic" />
+        <package android:name="me.magnum.melonds" />
+        <package android:name="me.magnum.melonds.dev" />
+        <package android:name="me.magnum.melonds.nightly" />
+        <package android:name="me.magnum.melonds.nightly.dev" />
+        <package android:name="me.magnum.melondualds" />
+        <package android:name="me.magnum.melondualds.playstore" />
+        <package android:name="me.magnum.melondualds.nightly" />
+        <package android:name="me.magnum.melondualds.dev" />
+        <package android:name="com.flycast.emulator" />
+        <package android:name="com.reicast.emulator" />
+        <package android:name="com.swordfish.lemuroid" />
+        <package android:name="com.swordfish.lemuroid.debug" />
+        <package android:name="it.dbtecno.pizzaboygba" />
+        <package android:name="it.dbtecno.pizzaboygbapro" />
+        <package android:name="it.dbtecno.pizzaboy" />
+        <package android:name="it.dbtecno.pizzaboypro" />
+        <package android:name="xyz.aethersx2.android" />
+        <package android:name="xyz.aethersx2.tturnip" />
+        <package android:name="come.nanodata.armsx2" />
+        <package android:name="com.armsx2" />
+        <package android:name="com.armsx2.nightly" />
+        <package android:name="aenu.aps3e" />
+        <package android:name="aenu.aps3e.premium" />
+        <package android:name="com.armsx3" />
+        <package android:name="com.armsx3.play" />
+        <package android:name="org.vita3k.emulator" />
+        <package android:name="org.vita3k.emulator.debug" />
+        <package android:name="org.yuzu.yuzu_emu" />
+        <package android:name="org.yuzu.yuzu_emu.ea" />
+        <package android:name="org.citron.citron_emu" />
+        <package android:name="org.citron.citron_emu.ea" />
+        <package android:name="dev.eden.eden_emulator" />
+        <package android:name="dev.eden.eden_emulator.nightly" />
+        <package android:name="dev.eden.eden_nightly" />
+        <package android:name="dev.legacy.eden_emulator" />
+        <package android:name="dev.legacy.eden_emulator.nightly" />
+        <package android:name="com.miHoYo.Yuanshen" />
+        <package android:name="org.kenjinx.android" />
+        <package android:name="com.garena.game.codm" />
+        <package android:name="dev.nxnative.android.peanuts" />
+        <package android:name="dev.bananative.app" />
+        <package android:name="dev.bananative.android" />
+        <package android:name="xendroid.compose.fork" />
+        <package android:name="xendroid.compose" />
+        <package android:name="xendroid.compose.debug" />
+        <package android:name="aenu.ax360e.free" />
+        <package android:name="aenu.ax360e" />
+        <package android:name="com.explusalpha.Snes9xPlus" />
+        <package android:name="com.explusalpha.GbaEmu" />
+        <package android:name="com.explusalpha.GbcEmu" />
+        <package android:name="com.explusalpha.NesEmu" />
+        <package android:name="com.explusalpha.MdEmu" />
+        <package android:name="com.PceEmu" />
+        <package android:name="com.explusalpha.SaturnEmu" />
+        <package android:name="com.explusalpha.NeoEmu" />
+        <package android:name="com.explusalpha.NgpEmu" />
+        <package android:name="com.explusalpha.SwanEmu" />
+        <package android:name="com.explusalpha.LynxEmu" />
+        <package android:name="com.explusalpha.A2600Emu" />
+        <package android:name="com.explusalpha.MsxEmu" />
+        <package android:name="com.explusalpha.C64Emu" />
     </queries>
 
     <application

@@ -9,6 +9,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 class EmulatorsTest {
 
@@ -18,6 +20,23 @@ class EmulatorsTest {
         val packages = Emulators.all.flatMap { it.packages }
         assertEquals(packages.distinct(), packages)
         assertTrue(Emulators.all.all { entry -> entry.packages.containsAll(entry.onlyWithProvider) })
+    }
+
+    /**
+     * From Android 11 an emulator that is not in the queries of the manifest looks not installed.
+     * Google Play does not accept QUERY_ALL_PACKAGES for this app.
+     */
+    @Test
+    fun theManifestListsEveryPackage() {
+        val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/AndroidManifest.xml"))
+        fun names(tag: String) = manifest.getElementsByTagName(tag).let { found ->
+            (0 until found.length).map { found.item(it).attributes.getNamedItem("android:name").nodeValue }
+        }
+        val shizukuApps = setOf("moe.shizuku.privileged.api", "com.hamondev.shevery", "af.shizuku.plus.api")
+        val listed = names("package")
+        assertEquals(listed.distinct(), listed)
+        assertEquals(Emulators.all.flatMap { it.packages }.toSet(), listed.toSet() - shizukuApps)
+        assertFalse("android.permission.QUERY_ALL_PACKAGES" in names("uses-permission"))
     }
 
     @Test
